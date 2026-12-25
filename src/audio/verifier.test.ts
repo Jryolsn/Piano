@@ -118,7 +118,8 @@ describe('FftVerifier in a quiet room', () => {
   });
 
   it('hears a note played over room noise', () => {
-    const mix = tone([60]).map((x, i) => x + room(2e-4)[i]!);
+    const noise = room(2e-4);
+    const mix = tone([60]).map((x, i) => x + noise[i]!);
     expect(new FftVerifier().detect(mix, SR, [60], ALL).match).toBe(true);
   });
 });
