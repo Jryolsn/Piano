@@ -18,6 +18,8 @@ export function nearestSample(midi: number): { sample: number; rate: number } {
 }
 
 const VOLUME = 0.6;
+/** Time for `stopAll` to fade out before the audio context is suspended, in ms. */
+const SUSPEND_DELAY_MS = 150;
 /** Time constant of the fade after a note's written duration, in seconds. */
 const RELEASE = 0.12;
 
@@ -28,12 +30,14 @@ interface Voice {
 
 /**
  * Sampled grand piano (Salamander Grand Piano, CC-BY 3.0) on its own AudioContext.
- * Samples load from the app's own files, so it works offline.
+ * Samples load from the app's own files, so it works offline. One instance serves the whole app.
  */
 export class Piano implements NoteOutput {
   private readonly ctx = new AudioContext({ latencyHint: 'interactive' });
   private readonly buffers = new Map<number, AudioBuffer>();
   private readonly voices = new Set<Voice>();
+  private loading: Promise<void> | null = null;
+  private suspendTimer: ReturnType<typeof setTimeout> | undefined;
 
   get currentTime(): number {
     return this.ctx.currentTime;
@@ -43,19 +47,35 @@ export class Piano implements NoteOutput {
     return this.ctx.baseLatency + (this.ctx.outputLatency || 0);
   }
 
-  /** Fetches and decodes all samples. Notes played before this resolves are skipped. */
-  async load(baseUrl = `${import.meta.env.BASE_URL}samples/piano/`): Promise<void> {
-    await Promise.all(
-      SAMPLED_NOTES.map(async (n) => {
+  /** True when every sample is ready. */
+  get loaded(): boolean {
+    return this.buffers.size === SAMPLED_NOTES.length;
+  }
+
+  /**
+   * Fetches and decodes the samples not loaded yet. Calls share one load; after a failure the next
+   * call fetches only what is missing. Notes whose sample is not loaded are skipped.
+   */
+  load(baseUrl = `${import.meta.env.BASE_URL}samples/piano/`): Promise<void> {
+    this.loading ??= this.loadMissing(baseUrl).finally(() => (this.loading = null));
+    return this.loading;
+  }
+
+  private async loadMissing(baseUrl: string): Promise<void> {
+    const results = await Promise.allSettled(
+      SAMPLED_NOTES.filter((n) => !this.buffers.has(n)).map(async (n) => {
         const res = await fetch(`${baseUrl}${sampleName(n)}.mp3`);
         if (!res.ok) throw new Error(`Sample ${sampleName(n)}: HTTP ${res.status}`);
         this.buffers.set(n, await this.ctx.decodeAudioData(await res.arrayBuffer()));
       }),
     );
+    const failed = results.find((r) => r.status === 'rejected');
+    if (failed) throw failed.reason;
   }
 
   /** Must run from a user gesture: browsers start audio only then. */
   resume(): Promise<void> {
+    clearTimeout(this.suspendTimer);
     return this.ctx.resume();
   }
 
@@ -92,7 +112,10 @@ export class Piano implements NoteOutput {
     }
   }
 
-  close(): Promise<void> {
-    return this.ctx.close();
+  /** Silences the piano and lets the audio hardware rest until the next `resume`. */
+  suspend(): void {
+    this.stopAll();
+    clearTimeout(this.suspendTimer);
+    this.suspendTimer = setTimeout(() => void this.ctx.suspend(), SUSPEND_DELAY_MS);
   }
 }

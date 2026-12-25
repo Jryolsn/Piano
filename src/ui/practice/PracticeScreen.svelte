@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { flushSync, onMount, untrack } from 'svelte';
   import { MicSession } from '../../audio/mic';
-  import { Piano } from '../../audio/piano';
+  import type { Piano } from '../../audio/piano';
   import { PracticeListener } from '../../audio/practice-listener';
   import { SongPlayer } from '../../audio/song-player';
   import { FftVerifier } from '../../audio/verifier';
@@ -17,6 +17,7 @@
   import type { BackStack } from '../back-stack';
   import Icon from '../Icon.svelte';
   import { startLoop } from './loop';
+  import { concerns, countInFor, micProblem, SOUND_PROBLEM, type StartProblem } from './start';
   import {
     defaultSettings,
     engineModeFor,
@@ -32,12 +33,14 @@
 
   interface Props {
     song: Song;
+    /** Shared by all songs, so its samples load once. */
+    piano: Piano;
     /** Lets the back button close the settings before it leaves the song. */
     back: BackStack;
     onExit?: () => void;
   }
 
-  let { song, back, onExit }: Props = $props();
+  let { song, piano, back, onExit }: Props = $props();
 
   let settings = $state<PracticeSettings>({ ...defaultSettings, mode: loadSongMode() });
   let loop = $state<LoopRange | null>(null);
@@ -46,7 +49,13 @@
   let time = $state(0);
   let playing = $state(false);
   let pressed = $state<number[]>([]);
-  let mic = $state<'off' | 'starting' | 'on' | 'error'>('off');
+  let countIn = $state(0);
+  let micOn = $state(false);
+  /** What the song is waiting for before it starts. */
+  let pending = $state<'mic' | 'sound' | null>(null);
+  let problem = $state<StartProblem | null>(null);
+  /** Changes when a pending start is called off. */
+  let startAttempt = 0;
   /** The song was playing when the user started dragging the notes, so it resumes on release. */
   let resumeAfterScrub = $state(false);
   let scrubbing = false;
@@ -56,7 +65,6 @@
   let hitUntil = 0;
   const micSession = new MicSession();
   const listener = new PracticeListener(new FftVerifier());
-  const piano = new Piano();
 
   const session = $derived(new PracticeSession(song));
   // Only the practiced hand is heard.
@@ -70,6 +78,11 @@
       hands: handsFor(settings.hand),
       loop,
     });
+  });
+
+  // Another mode or hand: forget what was heard and silence what still sounds.
+  $effect(() => {
+    void [session, settings.mode, settings.hand];
     listener.reset();
     piano.stopAll();
   });
@@ -93,6 +106,7 @@
     }
     time = s.time;
     playing = s.playing;
+    countIn = s.countIn;
     return {
       time: s.time,
       lookahead: untrack(() => settings.lookahead),
@@ -100,7 +114,7 @@
       loop: s.options.loop,
       expected: s.waiting ? s.expected() : undefined,
       pressed: untrack(() => (performance.now() < heardUntil ? [...pressed, ...heardKeys] : pressed)),
-      judged: untrack(() => usesMic(settings.mode)),
+      judged: s.playing && untrack(() => usesMic(settings.mode)),
       hit: performance.now() < hitUntil ? hitKeys : undefined,
       resultOf: (n) => s.resultOf(n),
     };
@@ -122,23 +136,66 @@
   const ended = $derived(!playing && time >= song.duration);
   const summary = $derived(ended ? session.summary() : null);
 
+  const shownProblem = $derived(problem && concerns(problem, settings.mode) ? problem : null);
+
   /** Starts the song in the chosen mode; runs from a tap, so the mic may be opened. */
   function start(mode: SongMode) {
+    if (pending) return;
     settings.mode = mode;
     saveSongMode(mode);
     togglePlay();
   }
 
   function togglePlay() {
-    if (session.playing) session.pause();
-    else {
-      if (ended) seek(loop?.from ?? 0);
-      if (usesMic(settings.mode) && mic !== 'on') void startMic();
+    if (pending) return;
+    if (session.playing) {
+      session.pause();
+      playing = false;
+    } else void play();
+  }
+
+  /**
+   * Starts the song once the microphone or the piano sound is ready. Must run from a user gesture,
+   * and open the mic or resume the audio before any await: browsers only allow it then.
+   */
+  async function play() {
+    if (ended) seek(loop?.from ?? 0);
+    closeSettings();
+    problem = null;
+    const attempt = ++startAttempt;
+    if (usesMic(settings.mode)) {
+      if (!micOn) {
+        pending = 'mic';
+        const failed = await startMic();
+        if (attempt !== startAttempt) return;
+        pending = null;
+        problem = failed;
+      }
+    } else {
       void piano.resume();
-      session.play();
+      if (!piano.loaded) {
+        pending = 'sound';
+        const failed = await piano.load().then(
+          () => null,
+          () => SOUND_PROBLEM,
+        );
+        if (attempt !== startAttempt) return;
+        pending = null;
+        problem = failed;
+      }
     }
-    playing = session.playing;
-    if (playing) closeSettings();
+    if (problem) return;
+    // A mode picked in the same tap must reach the session before it starts.
+    flushSync();
+    session.play(countInFor(settings.mode, session.time));
+    playing = true;
+  }
+
+  function cancelStart() {
+    if (!pending) return;
+    startAttempt++;
+    pending = null;
+    stopMic();
   }
 
   function seek(to: number) {
@@ -161,32 +218,38 @@
       scrubbing = false;
       const resume = resumeAfterScrub && session.time < song.duration;
       resumeAfterScrub = false;
-      if (resume) togglePlay();
+      if (resume) void play();
     }
   }
 
-  /** Must run from a user gesture: browsers only allow audio and mic access then. */
-  async function startMic() {
-    if (mic === 'starting') return;
-    mic = 'starting';
+  /** Opens the microphone; resolves to what went wrong, if anything. */
+  async function startMic(): Promise<StartProblem | null> {
     try {
-      if (!(await micSession.start())) return;
-      listener.reset();
-      mic = 'on';
-    } catch {
-      // Without the mic the song still runs, just without listening.
-      mic = 'error';
-      settings.mode = 'listen';
+      micOn = await micSession.start();
+      if (micOn) listener.reset();
+      return null;
+    } catch (e) {
+      return micProblem(e);
     }
   }
 
   function stopMic() {
-    if (mic !== 'error') mic = 'off';
+    micOn = false;
     void micSession.stop();
   }
 
   $effect(() => {
     if (!usesMic(settings.mode)) untrack(stopMic);
+  });
+
+  /** How long the microphone stays open while the song is paused. */
+  const MIC_IDLE_MS = 60_000;
+
+  $effect(() => {
+    if (!micOn || shown) return;
+    if (ended) return untrack(stopMic);
+    const timer = setTimeout(stopMic, MIC_IDLE_MS);
+    return () => clearTimeout(timer);
   });
 
   const TAP_NOTE_SECONDS = 1;
@@ -197,7 +260,12 @@
 
   function keyDown(midi: number) {
     pressed = [...pressed, midi];
-    if (audible) piano.play(midi, piano.currentTime, TAP_NOTE_SECONDS);
+    if (audible) {
+      // A suspended context would save the notes up and sound them all later.
+      void piano.resume();
+      piano.play(midi, piano.currentTime, TAP_NOTE_SECONDS);
+    }
+    if (!session.playing) return;
     const now = performance.now();
     tappedAt.set(midi, now);
     const played = session
@@ -216,11 +284,12 @@
 
   /** Tapping the note area toggles play and pause; at the start and the end the buttons choose what to do. */
   function tapBoard() {
-    if (!atStart && !ended) togglePlay();
+    if (session.playing || (!atStart && !ended)) togglePlay();
   }
 
   /** Opening the settings pauses the song; it stays paused when they close. */
   function openSettings() {
+    cancelStart();
     if (session.playing) {
       session.pause();
       playing = false;
@@ -234,8 +303,6 @@
     // Keep the screen on for the whole song screen, also while paused between tries.
     const keepAwake = createKeepAwake();
     void keepAwake.acquire();
-    // Without samples (e.g. offline before the first load) the song simply runs silently.
-    piano.load().catch(() => {});
     function onKey(e: KeyboardEvent) {
       if (e.target instanceof HTMLInputElement && e.target.type !== 'range') return;
       if (e.code === 'Space') togglePlay();
@@ -250,11 +317,32 @@
       window.removeEventListener('keydown', onKey);
       void keepAwake.release();
       session.pause();
+      startAttempt++;
       void micSession.stop();
-      void piano.close();
+      piano.suspend();
     };
   });
 </script>
+
+{#snippet problemNote()}
+  {#if shownProblem}
+    <div class="problem" role="alert">
+      <p class="note">{shownProblem.text}</p>
+      <div class="choices">
+        <button class="choice" onclick={() => start(settings.mode)}>Försök igen</button>
+        {#if shownProblem.source === 'mic'}
+          <button class="choice" onclick={() => start('listen')}>Lyssna i stället</button>
+        {/if}
+      </div>
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet pendingNote()}
+  {#if pending}
+    <p class="hint pending" role="status">{pending === 'mic' ? 'Startar mikrofonen…' : 'Laddar ljud…'}</p>
+  {/if}
+{/snippet}
 
 <div class="screen">
   <RollCanvas
@@ -293,6 +381,8 @@
     {/if}
   </div>
 
+  {#if countIn > 0}<div class="count">{Math.ceil(countIn)}</div>{/if}
+
   {#if !shown}
     {#if ended}
       <div class="center">
@@ -307,13 +397,19 @@
     {:else if atStart}
       <div class="center">
         <p class="title">{song.title}</p>
+        {@render problemNote()}
         <ModePicker selected={settings.mode} onPick={start} />
-        {#if mic === 'error'}<p class="note">Mikrofonen gick inte att starta. Låten spelas utan att lyssna.</p>{/if}
+        {@render pendingNote()}
       </div>
     {:else}
       <div class="center passive">
         <p class="title">{song.title}</p>
-        <p class="hint">Tryck på brädet för att fortsätta</p>
+        {@render problemNote()}
+        {#if pending}
+          {@render pendingNote()}
+        {:else if !shownProblem}
+          <p class="hint">Tryck på brädet för att fortsätta</p>
+        {/if}
       </div>
     {/if}
 
@@ -399,6 +495,50 @@
   }
   /* Lets taps through to the board, which resumes the song. */
   .center.passive {
+    pointer-events: none;
+  }
+  .choices {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+  }
+  .choice {
+    min-height: 48px;
+    padding: 0 20px;
+    border: 1.5px solid rgba(255, 255, 255, 0.12);
+    border-radius: 14px;
+    background: rgba(28, 31, 38, 0.92);
+    color: inherit;
+    font: inherit;
+    font-size: 16px;
+    cursor: pointer;
+  }
+  .problem {
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+    pointer-events: auto;
+  }
+  /* Appears only when the wait is long enough to notice. */
+  .pending {
+    animation: appear 0s 0.3s both;
+  }
+  @keyframes appear {
+    from {
+      visibility: hidden;
+    }
+  }
+  .count {
+    position: absolute;
+    left: 50%;
+    top: 42%;
+    transform: translate(-50%, -50%);
+    font-size: 120px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: rgba(255, 255, 255, 0.85);
+    text-shadow: 0 2px 24px rgba(0, 0, 0, 0.8);
     pointer-events: none;
   }
   .note {

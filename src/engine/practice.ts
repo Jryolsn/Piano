@@ -58,10 +58,12 @@ export class PracticeSession {
   private t = 0;
   private isPlaying = false;
   private isWaiting = false;
+  /** Wall-clock seconds of count-in left before the position moves. */
+  private leadIn = 0;
 
   constructor(song: Song, options: Partial<PracticeOptions> = {}) {
     this.song = song;
-    this.opts = { ...DEFAULTS };
+    this.opts = { ...DEFAULTS, hands: [] };
     this.setOptions({ hands: DEFAULTS.hands, ...options });
   }
 
@@ -78,6 +80,11 @@ export class PracticeSession {
     return this.isWaiting;
   }
 
+  /** Seconds left of the count-in; 0 when the song is moving or stopped. */
+  get countIn(): number {
+    return this.leadIn;
+  }
+
   get options(): Readonly<PracticeOptions> {
     return this.opts;
   }
@@ -86,9 +93,11 @@ export class PracticeSession {
     const next = { ...this.opts, ...patch };
     next.tempo = Math.min(MAX_TEMPO, Math.max(MIN_TEMPO, next.tempo));
     next.loop = next.loop && this.normalizeLoop(next.loop);
+    const handsChanged = !sameHands(this.opts.hands, next.hands);
     this.opts = next;
     if (next.mode === 'flow') this.isWaiting = false;
-    if (patch.hands !== undefined) {
+    else this.leadIn = 0;
+    if (handsChanged) {
       this.steps = buildSteps(this.song.notes, next.hands);
       this.results = this.steps.map(() => 'pending');
       this.seek(this.t);
@@ -97,13 +106,19 @@ export class PracticeSession {
     if (loop && (this.t < loop.from || this.t >= loop.to)) this.seek(loop.from);
   }
 
-  play(): void {
+  /**
+   * Starts or resumes. In flow mode the position stands still for the first `countIn` wall-clock
+   * seconds; wait mode ignores it, since it stops at the first step anyway.
+   */
+  play(countIn = 0): void {
     if (this.t >= this.song.duration) this.seek(this.opts.loop?.from ?? 0);
+    this.leadIn = this.opts.mode === 'flow' ? countIn : 0;
     this.isPlaying = true;
   }
 
   pause(): void {
     this.isPlaying = false;
+    this.leadIn = 0;
   }
 
   seek(time: number): void {
@@ -116,6 +131,12 @@ export class PracticeSession {
   /** Advances by `dt` wall-clock seconds. */
   tick(dt: number): void {
     if (!this.isPlaying || this.isWaiting || dt <= 0) return;
+    if (this.leadIn > 0) {
+      this.leadIn -= dt;
+      if (this.leadIn > 0) return;
+      dt = -this.leadIn;
+      this.leadIn = 0;
+    }
     const { mode, tempo, loop } = this.opts;
     const end = loop ? loop.to : this.song.duration;
     const target = this.t + dt * tempo;
@@ -145,10 +166,12 @@ export class PracticeSession {
   /**
    * Steps the player may strike now, oldest first. In flow mode the windows of fast notes overlap,
    * so a step stays open beside a missed one; wait mode has one at a time.
+   * Nothing is open while paused, so keys tried then do not count.
    */
   openSteps(): OpenStep[] {
+    if (!this.isPlaying) return [];
     const { mode, tempo, loop } = this.opts;
-    const until = this.t + EARLY_WINDOW * tempo;
+    const until = this.t + (EARLY_WINDOW - this.leadIn) * tempo;
     const open: OpenStep[] = [];
     for (let i = this.current; i < this.steps.length; i++) {
       const { time, midi } = this.steps[i]!;
@@ -221,4 +244,8 @@ export class PracticeSession {
     const b = Math.min(this.song.duration, Math.max(from, to));
     return b > a ? { from: a, to: b } : null;
   }
+}
+
+function sameHands(a: readonly Hand[], b: readonly Hand[]): boolean {
+  return a.length === b.length && a.every((h) => b.includes(h));
 }
