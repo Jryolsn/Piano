@@ -14,6 +14,10 @@ export interface FrameSource {
   readonly sampleRate: number;
   /** Latest `frameSize` samples from the microphone. */
   read(): Float32Array;
+  /** Called when the microphone goes away by itself, e.g. an unplugged headset. Not called on `close`. */
+  onLost: (() => void) | null;
+  /** Wakes the audio up if the system paused it, e.g. for a phone call. */
+  resume(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -29,17 +33,24 @@ export function createFrameSource(stream: MediaStream, frameSize = 8192): FrameS
     analyser.smoothingTimeConstant = 0;
     ctx.createMediaStreamSource(stream).connect(analyser);
     const frame = new Float32Array(frameSize);
-    return {
+    const source: FrameSource = {
       sampleRate: ctx.sampleRate,
       read() {
         analyser.getFloatTimeDomainData(frame);
         return frame;
+      },
+      onLost: null,
+      async resume() {
+        if (ctx.state !== 'running') await ctx.resume();
       },
       async close() {
         stopTracks();
         await ctx.close();
       },
     };
+    // Stopping a track ourselves does not fire `ended`.
+    for (const track of stream.getTracks()) track.addEventListener('ended', () => source.onLost?.());
+    return source;
   } catch (e) {
     stopTracks();
     throw e;
@@ -50,6 +61,8 @@ export function createFrameSource(stream: MediaStream, frameSize = 8192): FrameS
 export class MicSession {
   /** The open microphone, or null while off or starting. */
   source: FrameSource | null = null;
+  /** Called when the open microphone goes away by itself; it is closed by then. */
+  onLost: (() => void) | null = null;
   /** Changes on every start and stop, so a microphone that opens too late is noticed. */
   private attempt = 0;
 
@@ -69,12 +82,19 @@ export class MicSession {
         await source.close();
         return false;
       }
+      source.onLost = () => this.lost(source);
       this.source = source;
       return true;
     } catch (e) {
       if (stale()) return false;
       throw e;
     }
+  }
+
+  private lost(source: FrameSource): void {
+    if (this.source !== source) return;
+    void this.stop();
+    this.onLost?.();
   }
 
   async stop(): Promise<void> {

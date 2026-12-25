@@ -11,7 +11,7 @@ export function countInFor(mode: SongMode, time: number): number {
   return time === 0 ? START_COUNT_IN : RESUME_COUNT_IN;
 }
 
-/** Why a song could not start. */
+/** Why a song could not start or had to stop. */
 export interface StartProblem {
   source: 'mic' | 'sound';
   text: string;
@@ -27,6 +27,11 @@ export function micProblem(error: unknown): StartProblem {
         : 'Mikrofonen gick inte att starta.';
   return { source: 'mic', text };
 }
+
+export const MIC_LOST: StartProblem = {
+  source: 'mic',
+  text: 'Mikrofonen kopplades bort. Kontrollera att den sitter i.',
+};
 
 export const SOUND_PROBLEM: StartProblem = { source: 'sound', text: 'Ljudet gick inte att ladda.' };
 
