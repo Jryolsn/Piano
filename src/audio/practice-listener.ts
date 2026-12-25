@@ -1,10 +1,11 @@
-import type { DetectionResult, Detector } from './detector';
+import type { ChordResult, Detector } from './detector';
 import { levelDb } from './spectrum';
 
 /** The part of a practice session the listener drives. */
 export interface PracticeTarget {
-  expected(): readonly number[];
-  reportMatch(): void;
+  /** Steps that may be played now, oldest first. */
+  openSteps(): readonly { index: number; midi: readonly number[] }[];
+  reportMatch(index: number): void;
 }
 
 export interface PracticeListenerOptions {
@@ -18,20 +19,28 @@ export interface PracticeListenerOptions {
   heardFrames?: number;
 }
 
+/** What has been heard of one open step so far. */
+interface StepProgress {
+  /** Consecutive matching frames. */
+  streak: number;
+  /** The step repeats a note that may still ring, so it takes a new strike. */
+  needsOnset: boolean;
+  /** Lowest level since the new strike was asked for, dB. */
+  quietest: number;
+  /** Frame number at which each note was last confirmed. */
+  confirmedAt: Map<number, number>;
+}
+
 /** Feeds microphone frames to a detector and reports played steps to the practice session. */
 export class PracticeListener {
   private readonly holdFrames: number;
   private readonly onsetDb: number;
-  private stepKey = '';
-  private streak = 0;
+  /** Progress per open step index. */
+  private progress = new Map<number, StepProgress>();
   private lastPlayed: readonly number[] = [];
-  private needsOnset = false;
-  private quietest = Infinity;
   private candidates: readonly number[] = [];
   private lastHeard: readonly number[] = [];
   private frameNo = 0;
-  /** Frame number at which each expected note was last confirmed. */
-  private confirmedAt = new Map<number, number>();
   /** Consecutive frames each candidate note has been heard. */
   private heardStreak = new Map<number, number>();
   private readonly chordWindowFrames: number;
@@ -49,31 +58,35 @@ export class PracticeListener {
 
   /** Processes one frame. Returns true when it reported a match. */
   process(frame: Float32Array, sampleRate: number, target: PracticeTarget): boolean {
-    const expected = target.expected();
-    const key = expected.join(',');
-    if (key !== this.stepKey) this.startStep(key, expected);
+    const open = target.openSteps();
+    this.trackOpenSteps(open);
 
     // Always feed the detector so stateful detectors keep their history and room estimate.
-    const result = this.detector.detect(frame, sampleRate, expected, this.candidates);
+    const result = this.detector.detect(frame, sampleRate, open.map((s) => s.midi), this.candidates);
     this.frameNo++;
-    this.lastHeard = this.stableHeard(result.heard ?? []);
-    if (expected.length === 0) return false;
-    const match = this.chordMatch(result, expected);
+    this.lastHeard = this.stableHeard(result.heard);
+    if (open.length === 0) return false;
 
-    if (this.needsOnset) {
-      const level = levelDb(frame);
-      this.quietest = Math.min(this.quietest, level);
-      if (level - this.quietest < this.onsetDb) return false;
-      this.needsOnset = false;
+    const level = levelDb(frame);
+    for (const [i, step] of open.entries()) {
+      const progress = this.progress.get(step.index)!;
+      const match = this.chordMatch(result.chords[i]!, step.midi, progress);
+      if (progress.needsOnset) {
+        progress.quietest = Math.min(progress.quietest, level);
+        if (level - progress.quietest < this.onsetDb) continue;
+        progress.needsOnset = false;
+      }
+      progress.streak = match ? progress.streak + 1 : 0;
+      if (progress.streak < this.holdFrames) continue;
+
+      this.lastPlayed = [...step.midi];
+      // One strike plays one step: forget it, and anything the others heard of the same notes.
+      this.progress.delete(step.index);
+      for (const other of open) if (this.repeatsLastPlayed(other.midi)) this.progress.delete(other.index);
+      target.reportMatch(step.index);
+      return true;
     }
-
-    this.streak = match ? this.streak + 1 : 0;
-    if (this.streak < this.holdFrames) return false;
-
-    this.lastPlayed = [...expected];
-    this.stepKey = '';
-    target.reportMatch();
-    return true;
+    return false;
   }
 
   /** Keeps only notes heard in `heardFrames` consecutive frames. */
@@ -85,10 +98,10 @@ export class PracticeListener {
   }
 
   /** True when every expected note was confirmed within the chord window, not necessarily in the same frame. */
-  private chordMatch(result: DetectionResult, expected: readonly number[]): boolean {
-    if (expected.length === 1 || !result.present) return result.match;
-    for (const m of result.present) this.confirmedAt.set(m, this.frameNo);
-    return expected.every((m) => this.frameNo - (this.confirmedAt.get(m) ?? -Infinity) < this.chordWindowFrames);
+  private chordMatch(result: ChordResult, chord: readonly number[], { confirmedAt }: StepProgress): boolean {
+    if (chord.length === 1) return result.match;
+    for (const m of result.present) confirmedAt.set(m, this.frameNo);
+    return chord.every((m) => this.frameNo - (confirmedAt.get(m) ?? -Infinity) < this.chordWindowFrames);
   }
 
   /** Notes the detector has heard steadily, right or wrong. */
@@ -107,22 +120,25 @@ export class PracticeListener {
   }
 
   reset(): void {
-    this.stepKey = '';
-    this.streak = 0;
+    this.progress.clear();
     this.lastPlayed = [];
     this.lastHeard = [];
-    this.confirmedAt.clear();
     this.heardStreak.clear();
-    this.needsOnset = false;
     this.detector.reset();
   }
 
-  private startStep(key: string, expected: readonly number[]): void {
-    this.stepKey = key;
-    this.streak = 0;
-    this.confirmedAt.clear();
-    // A note still ringing from the last step would otherwise confirm a repeat of it at once.
-    this.needsOnset = expected.some((m) => this.lastPlayed.includes(m));
-    this.quietest = Infinity;
+  /** Starts following steps that opened and drops those that closed. */
+  private trackOpenSteps(open: readonly { index: number; midi: readonly number[] }[]): void {
+    for (const index of this.progress.keys()) if (!open.some((s) => s.index === index)) this.progress.delete(index);
+    for (const { index, midi } of open) {
+      if (this.progress.has(index)) continue;
+      // A note still ringing from the last step would otherwise confirm a repeat of it at once.
+      const needsOnset = this.repeatsLastPlayed(midi);
+      this.progress.set(index, { streak: 0, needsOnset, quietest: Infinity, confirmedAt: new Map() });
+    }
+  }
+
+  private repeatsLastPlayed(midi: readonly number[]): boolean {
+    return midi.some((m) => this.lastPlayed.includes(m));
   }
 }

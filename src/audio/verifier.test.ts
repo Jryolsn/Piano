@@ -20,64 +20,67 @@ function tone(midis: number[], { skipFundamental = false } = {}): Float32Array {
   });
 }
 
-describe('FftVerifier', () => {
-  // Fresh instance per call: the rise check compares against earlier calls.
-  const v = { detect: (...args: Parameters<FftVerifier['detect']>) => new FftVerifier().detect(...args) };
+/** Runs one frame with a single expected chord. */
+function detect(v: FftVerifier, frame: Float32Array, expected: number[], candidates: number[] = []) {
+  const { chords, heard } = v.detect(frame, SR, [expected], candidates);
+  return { ...chords[0]!, heard };
+}
 
+describe('FftVerifier', () => {
   it('matches a single expected note', () => {
-    expect(v.detect(tone([60]), SR, [60]).match).toBe(true);
+    expect(detect(new FftVerifier(), tone([60]), [60]).match).toBe(true);
   });
 
   it('rejects neighbouring notes', () => {
-    expect(v.detect(tone([60]), SR, [61]).match).toBe(false);
-    expect(v.detect(tone([60]), SR, [62]).match).toBe(false);
+    expect(detect(new FftVerifier(), tone([60]), [61]).match).toBe(false);
+    expect(detect(new FftVerifier(), tone([60]), [62]).match).toBe(false);
   });
 
   it('rejects the octave below, whose odd harmonics are missing', () => {
-    expect(v.detect(tone([60]), SR, [48]).match).toBe(false);
+    expect(detect(new FftVerifier(), tone([60]), [48]).match).toBe(false);
   });
 
   it('matches a chord only when every note sounds', () => {
-    expect(v.detect(tone([60, 64, 67]), SR, [60, 64, 67]).match).toBe(true);
-    expect(v.detect(tone([60, 64]), SR, [60, 64, 67]).match).toBe(false);
+    expect(detect(new FftVerifier(), tone([60, 64, 67]), [60, 64, 67]).match).toBe(true);
+    expect(detect(new FftVerifier(), tone([60, 64]), [60, 64, 67]).match).toBe(false);
   });
 
   it('matches a low note without its fundamental', () => {
-    expect(v.detect(tone([33], { skipFundamental: true }), SR, [33]).match).toBe(true);
+    expect(detect(new FftVerifier(), tone([33], { skipFundamental: true }), [33]).match).toBe(true);
   });
 
   it('rejects a note that is still ringing from before', () => {
     const verifier = new FftVerifier();
-    verifier.detect(tone([60]), SR, [60]);
-    expect(verifier.detect(tone([60]), SR, [60]).match).toBe(false);
+    detect(verifier, tone([60]), [60]);
+    expect(detect(verifier, tone([60]), [60]).match).toBe(false);
   });
 
   it('accepts a note that starts after silence', () => {
     const verifier = new FftVerifier();
-    verifier.detect(new Float32Array(N), SR, [60]);
-    expect(verifier.detect(tone([60]), SR, [60]).match).toBe(true);
+    detect(verifier, new Float32Array(N), [60]);
+    expect(detect(verifier, tone([60]), [60]).match).toBe(true);
   });
 
   it('rejects the octave above when only the lower note sounds', () => {
-    expect(v.detect(tone([48]), SR, [60]).match).toBe(false);
+    expect(detect(new FftVerifier(), tone([48]), [60]).match).toBe(false);
   });
 
   it('rejects a faint note once it has learned the room is quiet', () => {
     const verifier = new FftVerifier();
-    for (let i = 0; i < 120; i++) verifier.detect(tone([60]).map((x) => x * 1e-5), SR, []);
+    for (let i = 0; i < 120; i++) detect(verifier, tone([60]).map((x) => x * 1e-5), []);
     const faint = tone([60]).map((x) => x * 1e-3);
-    expect(verifier.detect(faint, SR, [60]).match).toBe(false);
-    expect(verifier.detect(tone([60]), SR, [60]).match).toBe(true);
+    expect(detect(verifier, faint, [60]).match).toBe(false);
+    expect(detect(verifier, tone([60]), [60]).match).toBe(true);
   });
 
   it('rejects silence', () => {
-    expect(v.detect(new Float32Array(N), SR, [60]).match).toBe(false);
+    expect(detect(new FftVerifier(), new Float32Array(N), [60]).match).toBe(false);
   });
 });
 
 describe('FftVerifier heard notes', () => {
   const heard = (midis: number[], expected: number[] = []) =>
-    new FftVerifier().detect(tone(midis), SR, expected, [58, 59, 60, 61, 62, 64, 67, 72]).heard;
+    detect(new FftVerifier(), tone(midis), expected, [58, 59, 60, 61, 62, 64, 67, 72]).heard;
 
   it('names an unexpected note that was played', () => {
     expect(heard([62], [60])).toContain(62);
@@ -111,7 +114,7 @@ describe('FftVerifier in a quiet room', () => {
   it('hears no notes in room noise, even without a learned ambient level', () => {
     const v = new FftVerifier();
     for (let i = 0; i < 20; i++) {
-      const r = v.detect(room(2e-4), SR, [60, 64], ALL);
+      const r = detect(v, room(2e-4), [60, 64], ALL);
       expect(r.heard).toEqual([]);
       expect(r.match).toBe(false);
     }
@@ -120,7 +123,7 @@ describe('FftVerifier in a quiet room', () => {
   it('hears a note played over room noise', () => {
     const noise = room(2e-4);
     const mix = tone([60]).map((x, i) => x + noise[i]!);
-    expect(new FftVerifier().detect(mix, SR, [60], ALL).match).toBe(true);
+    expect(detect(new FftVerifier(), mix, [60], ALL).match).toBe(true);
   });
 });
 
@@ -128,25 +131,31 @@ describe('FftVerifier chords', () => {
   const chord = [48, 60, 64, 67];
 
   it('confirms every note of a four-note chord', () => {
-    const r = new FftVerifier().detect(tone(chord), SR, chord);
+    const r = detect(new FftVerifier(), tone(chord), chord);
     expect(r.match).toBe(true);
     expect(r.present).toEqual(chord);
   });
 
   it('confirms a chord with an octave pair', () => {
-    expect(new FftVerifier().detect(tone([48, 60, 67, 72]), SR, [48, 60, 67, 72]).match).toBe(true);
+    expect(detect(new FftVerifier(), tone([48, 60, 67, 72]), [48, 60, 67, 72]).match).toBe(true);
   });
 
   it('confirms a chord when one note is played softly', () => {
     const loud = tone(chord.slice(0, 3));
     const quiet = tone([67]);
     const soft = loud.map((x, i) => x + 0.12 * quiet[i]!);
-    expect(new FftVerifier().detect(soft, SR, chord).match).toBe(true);
+    expect(detect(new FftVerifier(), soft, chord).match).toBe(true);
   });
 
   it('reports which notes of an incomplete chord sound', () => {
-    const r = new FftVerifier().detect(tone([60, 64, 67]), SR, chord);
+    const r = detect(new FftVerifier(), tone([60, 64, 67]), chord);
     expect(r.match).toBe(false);
     expect(r.present).toEqual([60, 64, 67]);
+  });
+
+  it('judges several chords on their own from the same frame', () => {
+    const { chords } = new FftVerifier().detect(tone([60]), SR, [[60], [72], [60, 64]]);
+    expect(chords.map((c) => c.match)).toEqual([true, false, false]);
+    expect(chords[2]!.present).toEqual([60]);
   });
 });

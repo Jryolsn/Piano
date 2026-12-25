@@ -259,3 +259,47 @@ describe('PracticeSession step results', () => {
     expect(s.resultOf(song.notes[0]!)).toBe('hit');
   });
 });
+
+describe('PracticeSession with fast notes', () => {
+  /** Twelve different notes `gap` seconds apart; each is played `early` seconds before its time, except `skipped`. */
+  function play(gap: number, early: number, skipped: number) {
+    const notes = Array.from({ length: 12 }, (_, i): Note => ({ midi: 60 + i, time: 1 + i * gap, duration: gap, hand: 'right' }));
+    const s = new PracticeSession({ title: 'fast', notes, duration: 1 + 12 * gap }, { mode: 'flow' });
+    const left = notes.filter((_, i) => i !== skipped);
+    s.play();
+    while (s.playing) {
+      s.tick(1 / 60);
+      while (left[0] && s.time >= left[0].time - early) {
+        const { midi } = left.shift()!;
+        const step = s.openSteps().find((o) => o.midi.includes(midi));
+        if (step) s.reportMatch(step.index);
+      }
+    }
+    return s;
+  }
+
+  it.each([
+    [0.6, 0],
+    [0.25, 0.05],
+    [0.2, 0],
+    [0.15, 0.05],
+  ])('counts one skipped note as one miss (%d s apart, %d s early)', (gap, early) => {
+    const s = play(gap, early, 3);
+    expect(s.summary()).toEqual({ hit: 11, missed: 1 });
+    expect(s.resultOf(s.song.notes[3]!)).toBe('missed');
+  });
+
+  it('judges a short last note when the song ends', () => {
+    expect(play(0.15, 0, 11).summary()).toEqual({ hit: 11, missed: 1 });
+  });
+
+  it('opens one step at a time in wait mode', () => {
+    const notes = [note(60, 0), note(62, 0.1), note(64, 0.2)];
+    const s = new PracticeSession({ title: 'fast', notes, duration: 1 });
+    expect(s.openSteps()).toEqual([{ index: 0, midi: [60] }]);
+    s.reportMatch(1);
+    expect(s.openSteps()[0]!.index).toBe(0);
+    s.reportMatch(0);
+    expect(s.openSteps()).toEqual([{ index: 1, midi: [62] }]);
+  });
+});

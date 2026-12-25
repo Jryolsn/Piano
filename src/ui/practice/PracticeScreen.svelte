@@ -194,10 +194,12 @@
     if (audible) piano.play(midi, piano.currentTime, TAP_NOTE_SECONDS);
     const now = performance.now();
     tappedAt.set(midi, now);
-    const expected = session.expected();
-    if (expected.length > 0 && expected.every((m) => now - (tappedAt.get(m) ?? -Infinity) <= CHORD_WINDOW_MS)) {
-      flashHit(expected);
-      session.reportMatch();
+    const played = session
+      .openSteps()
+      .find((s) => s.midi.every((m) => now - (tappedAt.get(m) ?? -Infinity) <= CHORD_WINDOW_MS));
+    if (played) {
+      flashHit(played.midi);
+      session.reportMatch(played.index);
       tappedAt.clear();
     }
   }

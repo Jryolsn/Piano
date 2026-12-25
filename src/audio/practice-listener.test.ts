@@ -4,7 +4,10 @@ import { PracticeListener, type PracticeTarget } from './practice-listener';
 
 /** Detector that matches positive frames. */
 const fakeDetector: Detector = {
-  detect: (frame): DetectionResult => ({ match: frame[0]! > 0, confidence: frame[0]! > 0 ? 1 : 0 }),
+  detect: (frame, _sr, chords): DetectionResult => {
+    const match = frame[0]! > 0;
+    return { chords: chords.map((c) => ({ match, confidence: match ? 1 : 0, present: match ? c : [] })), heard: [] };
+  },
   reset: () => {},
 };
 
@@ -14,8 +17,9 @@ const frame = (hit: boolean, level = 0.1) => new Float32Array(64).fill(hit ? lev
 function target(steps: number[][]): PracticeTarget & { reported: number } {
   return {
     reported: 0,
-    expected() {
-      return steps[this.reported] ?? [];
+    openSteps() {
+      const midi = steps[this.reported];
+      return midi ? [{ index: this.reported, midi }] : [];
     },
     reportMatch() {
       this.reported++;
@@ -71,7 +75,7 @@ describe('PracticeListener', () => {
 describe('PracticeListener heard notes', () => {
   it('reports what the detector heard, also when nothing is expected', () => {
     const detector: Detector = {
-      detect: (_f, _sr, _e, candidates) => ({ match: false, confidence: 0, heard: candidates?.slice(0, 1) ?? [] }),
+      detect: (_f, _sr, _c, candidates) => ({ chords: [], heard: candidates?.slice(0, 1) ?? [] }),
       reset: () => {},
     };
     const l = new PracticeListener(detector);
@@ -84,7 +88,7 @@ describe('PracticeListener heard notes', () => {
 
   it('ignores a note heard for only a moment', () => {
     const blip: Detector = {
-      detect: (f) => ({ match: false, confidence: 0, heard: f[0]! > 0 ? [30] : [] }),
+      detect: (f) => ({ chords: [], heard: f[0]! > 0 ? [30] : [] }),
       reset: () => {},
     };
     const l = new PracticeListener(blip);
@@ -96,19 +100,24 @@ describe('PracticeListener heard notes', () => {
   });
 });
 
-describe('PracticeListener chords', () => {
-  /** Detector that confirms the given notes, frame by frame. */
-  function scripted(frames: number[][]): Detector {
-    let i = 0;
-    return {
-      detect: (_f, _sr, expected) => {
-        const present = frames[i++] ?? [];
-        return { match: expected.every((m) => present.includes(m)), confidence: 0, present };
-      },
-      reset: () => {},
-    };
-  }
+/** Detector that confirms the given notes, frame by frame. */
+function scripted(frames: number[][]): Detector {
+  let i = 0;
+  return {
+    detect: (_f, _sr, chords) => {
+      const sounding = frames[i++] ?? [];
+      const check = (chord: readonly number[]) => ({
+        match: chord.every((m) => sounding.includes(m)),
+        confidence: 0,
+        present: chord.filter((m) => sounding.includes(m)),
+      });
+      return { chords: chords.map(check), heard: [] };
+    },
+    reset: () => {},
+  };
+}
 
+describe('PracticeListener chords', () => {
   it('accepts a chord whose notes land a few frames apart', () => {
     const t = target([[48, 60, 64, 67]]);
     const l = new PracticeListener(scripted([[48], [48, 60], [60, 64], [64, 67], [67], [67]]), { holdFrames: 2 });
@@ -131,5 +140,34 @@ describe('PracticeListener chords', () => {
     });
     for (let i = 0; i < 43; i++) l.process(frame(true), 48000, t);
     expect(t.reported).toBe(0);
+  });
+});
+
+describe('PracticeListener with several open steps', () => {
+  /** Keeps every step open until it is played. */
+  function openTarget(steps: number[][]): PracticeTarget & { played: number[] } {
+    const played: number[] = [];
+    return {
+      played,
+      openSteps: () => steps.flatMap((midi, index) => (played.includes(index) ? [] : [{ index, midi }])),
+      reportMatch: (index) => void played.push(index),
+    };
+  }
+
+  it('reports the step that was played, also when an older one was skipped', () => {
+    const t = openTarget([[60], [62]]);
+    const l = new PracticeListener(scripted([[62], [62]]), { holdFrames: 2 });
+    for (let i = 0; i < 2; i++) l.process(frame(true), 48000, t);
+    expect(t.played).toEqual([1]);
+    expect(l.played).toEqual([62]);
+  });
+
+  it('plays only the oldest of two equal steps with one strike', () => {
+    const t = openTarget([[60], [60]]);
+    const l = new PracticeListener(scripted(Array.from({ length: 6 }, () => [60])), { holdFrames: 2, onsetDb: 6 });
+    for (let i = 0; i < 4; i++) l.process(frame(true, 0.1), 48000, t);
+    expect(t.played).toEqual([0]);
+    for (let i = 0; i < 2; i++) l.process(frame(true, 0.3), 48000, t);
+    expect(t.played).toEqual([0, 1]);
   });
 });

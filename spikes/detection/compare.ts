@@ -31,7 +31,7 @@ interface Check {
 const verifier = new FftVerifier();
 const fftCheck: Check = {
   reset: () => verifier.reset(),
-  check: (f, sr, e) => verifier.detect(f, sr, e).match,
+  check: (f, sr, e) => verifier.detect(f, sr, [e]).chords[0]!.match,
 };
 
 const pitchy = PitchDetector.forFloat32Array(FRAME);

@@ -55,7 +55,10 @@ export function listen(recording: Recording, steps: number[][], candidates: numb
   listener.setCandidates(candidates);
   const heard = new Set<number>();
   let played = 0;
-  const target = { expected: () => steps[played] ?? [], reportMatch: () => void played++ };
+  const target = {
+    openSteps: () => steps.slice(played, played + 1).map((midi) => ({ index: played, midi })),
+    reportMatch: () => void played++,
+  };
   for (let end = FRAME; end <= samples.length; end += sampleRate / FRAMES_PER_SECOND) {
     listener.process(samples.subarray(Math.round(end) - FRAME, Math.round(end)), sampleRate, target);
     for (const midi of listener.heard) heard.add(midi);
