@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import { createFrameSource, openMic, type FrameSource } from '../../audio/mic';
+  import { MicSession } from '../../audio/mic';
   import { Piano } from '../../audio/piano';
   import { PracticeListener } from '../../audio/practice-listener';
   import { SongPlayer } from '../../audio/song-player';
@@ -50,7 +50,7 @@
   let heardUntil = 0;
   let hitKeys: readonly number[] = [];
   let hitUntil = 0;
-  let micSource: FrameSource | null = null;
+  const micSession = new MicSession();
   const listener = new PracticeListener(new FftVerifier());
   const piano = new Piano();
 
@@ -79,8 +79,9 @@
     const s = untrack(() => session);
     s.tick(dt);
     untrack(() => player.update(s.time, s.options.tempo, s.playing && audible));
-    if (micSource) {
-      if (listener.process(micSource.read(), micSource.sampleRate, s)) flashHit(listener.played);
+    const source = micSession.source;
+    if (source) {
+      if (listener.process(source.read(), source.sampleRate, s)) flashHit(listener.played);
       if (listener.heard.length > 0) {
         heardKeys = listener.heard;
         heardUntil = performance.now() + HEARD_MARKER_MS;
@@ -129,7 +130,6 @@
     else {
       if (ended) seek(loop?.from ?? 0);
       if (usesMic(settings.mode) && mic !== 'on') void startMic();
-      else if (!usesMic(settings.mode)) void stopMic();
       void piano.resume();
       session.play();
     }
@@ -166,7 +166,7 @@
     if (mic === 'starting') return;
     mic = 'starting';
     try {
-      micSource = createFrameSource(await openMic());
+      if (!(await micSession.start())) return;
       listener.reset();
       mic = 'on';
     } catch {
@@ -176,12 +176,14 @@
     }
   }
 
-  async function stopMic() {
-    const src = micSource;
-    micSource = null;
+  function stopMic() {
     if (mic !== 'error') mic = 'off';
-    await src?.close();
+    void micSession.stop();
   }
+
+  $effect(() => {
+    if (!usesMic(settings.mode)) untrack(stopMic);
+  });
 
   const TAP_NOTE_SECONDS = 1;
 
@@ -242,8 +244,7 @@
       window.removeEventListener('keydown', onKey);
       void keepAwake.release();
       session.pause();
-      void micSource?.close();
-      micSource = null;
+      void micSession.stop();
       void piano.close();
     };
   });
