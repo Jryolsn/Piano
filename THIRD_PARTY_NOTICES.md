@@ -11,7 +11,7 @@ license notice in those files.
 | Package | License |
 |---|---|
 | svelte (runtime, incl. clsx, esm-env, devalue) | MIT |
-| @capacitor/core, @capacitor/android | MIT |
+| @capacitor/core, @capacitor/android, @capacitor/app | MIT |
 | AndroidX libraries (Android app only) | Apache-2.0 |
 | @tonejs/midi (incl. midi-file, array-flatten) | MIT |
 

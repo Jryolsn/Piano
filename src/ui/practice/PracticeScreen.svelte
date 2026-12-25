@@ -14,6 +14,7 @@
   import ModePicker from './ModePicker.svelte';
   import SettingsPanel from './SettingsPanel.svelte';
   import ProgressBar from './ProgressBar.svelte';
+  import type { BackStack } from '../back-stack';
   import Icon from '../Icon.svelte';
   import { startLoop } from './loop';
   import {
@@ -31,14 +32,17 @@
 
   interface Props {
     song: Song;
+    /** Lets the back button close the settings before it leaves the song. */
+    back: BackStack;
     onExit?: () => void;
   }
 
-  let { song, onExit }: Props = $props();
+  let { song, back, onExit }: Props = $props();
 
   let settings = $state<PracticeSettings>({ ...defaultSettings, mode: loadSongMode() });
   let loop = $state<LoopRange | null>(null);
   let panelOpen = $state(false);
+  let closeSettings = () => {};
   let time = $state(0);
   let playing = $state(false);
   let pressed = $state<number[]>([]);
@@ -134,7 +138,7 @@
       session.play();
     }
     playing = session.playing;
-    if (playing) panelOpen = false;
+    if (playing) closeSettings();
   }
 
   function seek(to: number) {
@@ -221,7 +225,9 @@
       session.pause();
       playing = false;
     }
+    if (panelOpen) return;
     panelOpen = true;
+    closeSettings = back.open(() => (panelOpen = false));
   }
 
   onMount(() => {
@@ -235,7 +241,7 @@
       if (e.code === 'Space') togglePlay();
       else if (e.code === 'ArrowLeft') seek(session.time - 5);
       else if (e.code === 'ArrowRight') seek(session.time + 5);
-      else if (e.code === 'Escape') panelOpen = false;
+      else if (e.code === 'Escape') closeSettings();
       else return;
       e.preventDefault();
     }
@@ -280,7 +286,7 @@
         {/if}
         <span class="time">{formatTime(time)} / {formatTime(song.duration)}</span>
         <span class="spacer"></span>
-        <button class="round" class:on={panelOpen} onclick={() => (panelOpen ? (panelOpen = false) : openSettings())} aria-label="Inställningar">
+        <button class="round" class:on={panelOpen} onclick={() => (panelOpen ? closeSettings() : openSettings())} aria-label="Inställningar">
           <Icon name="settings" />
         </button>
       </div>

@@ -1,17 +1,27 @@
 <script lang="ts">
+  import { connectBackButton } from './platform/back-button';
   import type { LibraryEntry } from './song/library';
   import { indexedDbStorage } from './song/storage';
+  import { BackStack } from './ui/back-stack';
   import LibraryScreen from './ui/library/LibraryScreen.svelte';
   import PracticeScreen from './ui/practice/PracticeScreen.svelte';
 
   const storage = indexedDbStorage();
+  const back = new BackStack();
   let selected = $state<LibraryEntry>();
+  let leaveSong = $state<() => void>();
+  connectBackButton();
+
+  function openSong(entry: LibraryEntry) {
+    selected = entry;
+    leaveSong = back.open(() => (selected = undefined));
+  }
 </script>
 
 {#if selected}
-  <PracticeScreen song={selected.song} onExit={() => (selected = undefined)} />
+  <PracticeScreen song={selected.song} {back} onExit={leaveSong} />
 {:else}
-  <LibraryScreen {storage} onselect={(entry) => (selected = entry)} />
+  <LibraryScreen {storage} onselect={openSong} />
 {/if}
 
 <style>
