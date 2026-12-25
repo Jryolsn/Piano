@@ -9,6 +9,7 @@
   import type { RollFrame } from '../../render/roll';
   import { keyRangeFor } from '../../render/keyboard';
   import { createKeepAwake } from '../../platform/keep-awake';
+  import { onHidden } from '../../platform/visibility';
   import type { Song } from '../../song/model';
   import RollCanvas from './RollCanvas.svelte';
   import ModePicker from './ModePicker.svelte';
@@ -17,7 +18,8 @@
   import type { BackStack } from '../back-stack';
   import Icon from '../Icon.svelte';
   import { startLoop } from './loop';
-  import { concerns, countInFor, micProblem, SOUND_PROBLEM, type StartProblem } from './start';
+  import { shortcutFor } from './shortcuts';
+  import { concerns, countInFor, MIC_LOST, micProblem, SOUND_PROBLEM, type StartProblem } from './start';
   import {
     defaultSettings,
     engineModeFor,
@@ -148,10 +150,13 @@
 
   function togglePlay() {
     if (pending) return;
-    if (session.playing) {
-      session.pause();
-      playing = false;
-    } else void play();
+    if (session.playing) pause();
+    else void play();
+  }
+
+  function pause() {
+    session.pause();
+    playing = false;
   }
 
   /**
@@ -170,7 +175,7 @@
         if (attempt !== startAttempt) return;
         pending = null;
         problem = failed;
-      }
+      } else void micSession.source?.resume();
     } else {
       void piano.resume();
       if (!piano.loaded) {
@@ -210,8 +215,7 @@
     if (phase === 'start') {
       scrubbing = true;
       resumeAfterScrub = session.playing;
-      session.pause();
-      playing = false;
+      pause();
     } else if (phase === 'move') {
       if (scrubbing) seek(session.time + seconds);
     } else if (scrubbing) {
@@ -236,6 +240,25 @@
   function stopMic() {
     micOn = false;
     void micSession.stop();
+  }
+
+  /** Stops the song until the user starts it again, also when they are dragging the notes. */
+  function halt() {
+    resumeAfterScrub = false;
+    pause();
+    stopMic();
+  }
+
+  micSession.onLost = () => {
+    halt();
+    problem = MIC_LOST;
+  };
+
+  /** Another app, a call or a locked screen: nothing may play or listen until the user is back and taps. */
+  function leaveApp() {
+    cancelStart();
+    halt();
+    piano.suspend();
   }
 
   $effect(() => {
@@ -290,10 +313,7 @@
   /** Opening the settings pauses the song; it stays paused when they close. */
   function openSettings() {
     cancelStart();
-    if (session.playing) {
-      session.pause();
-      playing = false;
-    }
+    pause();
     if (panelOpen) return;
     panelOpen = true;
     closeSettings = back.open(() => (panelOpen = false));
@@ -304,16 +324,18 @@
     const keepAwake = createKeepAwake();
     void keepAwake.acquire();
     function onKey(e: KeyboardEvent) {
-      if (e.target instanceof HTMLInputElement && e.target.type !== 'range') return;
-      if (e.code === 'Space') togglePlay();
-      else if (e.code === 'ArrowLeft') seek(session.time - 5);
-      else if (e.code === 'ArrowRight') seek(session.time + 5);
-      else if (e.code === 'Escape') closeSettings();
-      else return;
+      const shortcut = shortcutFor(e);
+      if (!shortcut) return;
+      if (shortcut === 'toggle') togglePlay();
+      else if (shortcut === 'back') seek(session.time - 5);
+      else if (shortcut === 'forward') seek(session.time + 5);
+      else closeSettings();
       e.preventDefault();
     }
     window.addEventListener('keydown', onKey);
+    const stopWatching = onHidden(leaveApp);
     return () => {
+      stopWatching();
       window.removeEventListener('keydown', onKey);
       void keepAwake.release();
       session.pause();
