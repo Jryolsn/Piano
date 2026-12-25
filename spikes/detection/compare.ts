@@ -2,7 +2,7 @@
 import { PitchDetector } from 'pitchy';
 import { frequencyToMidi } from '../../src/audio/pitch';
 import { FftVerifier } from '../../src/audio/verifier';
-import { EVENTS, load } from './fixtures';
+import { EVENTS, load } from '../../test/recordings';
 import { strongestOnsets } from './onsets';
 
 const FRAME = 8192;

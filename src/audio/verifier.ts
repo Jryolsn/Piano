@@ -14,9 +14,14 @@ export interface VerifierOptions {
   /**
    * Adaptive gate: frames must also peak this far above the room's ambient level. Ambient is the
    * quietest stretch heard so far (lowest 10th percentile of `ambientFrames` consecutive frame
-   * peaks), so continuous playing doesn't raise it. Needs one quiet moment, e.g. before the first note.
+   * peaks), so continuous playing doesn't raise it.
    */
   ambientMarginDb: number;
+  /**
+   * The ambient gate never rises above this level, so background noise, or playing from the very
+   * first second, can't shut out the piano. Set from the recordings in `test/fixtures/mic`.
+   */
+  maxGateDb: number;
   /** Length of the stretch the ambient estimate looks at (about 2 s at 60 calls per second). */
   ambientFrames: number;
   /** A note must have risen this much over the recent history, so ringing notes don't count as new. */
@@ -45,6 +50,7 @@ export const DEFAULT_VERIFIER_OPTIONS: VerifierOptions = {
   chordRelativeDb: 3,
   noiseGateDb: -50,
   ambientMarginDb: 50,
+  maxGateDb: -26,
   ambientFrames: 120,
   riseDb: 6,
   historyFrames: 30,
@@ -141,7 +147,8 @@ export class FftVerifier implements Detector {
   private gate(): number {
     // No quiet stretch measured yet: only the fixed gate applies.
     if (this.ambient === Infinity) return this.options.noiseGateDb;
-    return Math.max(this.options.noiseGateDb, this.ambient + this.options.ambientMarginDb);
+    const { noiseGateDb, ambientMarginDb, maxGateDb } = this.options;
+    return Math.max(noiseGateDb, Math.min(maxGateDb, this.ambient + ambientMarginDb));
   }
 
   /** Confidence (0..1) that `midi` was just struck; at least 0.5 counts as heard. */
