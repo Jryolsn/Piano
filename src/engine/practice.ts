@@ -17,6 +17,14 @@ export interface LoopRange {
   to: number;
 }
 
+/** A step that may be played right now. */
+export interface OpenStep {
+  /** Identifies the step to `reportMatch`. */
+  index: number;
+  /** MIDI notes to strike together. */
+  midi: readonly number[];
+}
+
 export interface PracticeOptions {
   mode: PracticeMode;
   /** The player is heard (mic or touch), so steps passed unplayed in flow mode count as missed. */
@@ -45,7 +53,7 @@ export class PracticeSession {
   private opts: PracticeOptions;
   private steps: Step[] = [];
   private results: StepResult[] = [];
-  /** Index of the first step not yet played or passed. */
+  /** Index of the first step not yet played or passed. Later steps may already be hit. */
   private current = 0;
   private t = 0;
   private isPlaying = false;
@@ -123,6 +131,7 @@ export class PracticeSession {
       if (loop) this.seek(loop.from);
       else {
         this.t = this.song.duration;
+        if (mode === 'flow') this.passStepsBefore(Infinity);
         this.current = this.steps.length;
         this.isPlaying = false;
       }
@@ -130,29 +139,37 @@ export class PracticeSession {
     }
 
     this.t = target;
-    if (mode === 'flow') {
-      const late = LATE_WINDOW * tempo;
-      while (this.steps[this.current] && this.steps[this.current]!.time < this.t - late) {
-        if (this.opts.listening) this.results[this.current] = 'missed';
-        this.current++;
-      }
+    if (mode === 'flow') this.passStepsBefore(this.t - LATE_WINDOW * tempo);
+  }
+
+  /**
+   * Steps the player may strike now, oldest first. In flow mode the windows of fast notes overlap,
+   * so a step stays open beside a missed one; wait mode has one at a time.
+   */
+  openSteps(): OpenStep[] {
+    const { mode, tempo, loop } = this.opts;
+    const until = this.t + EARLY_WINDOW * tempo;
+    const open: OpenStep[] = [];
+    for (let i = this.current; i < this.steps.length; i++) {
+      const { time, midi } = this.steps[i]!;
+      if (time > until || (loop && time >= loop.to)) break;
+      if (this.results[i] === 'hit') continue;
+      open.push({ index: i, midi });
+      if (mode === 'wait') break;
     }
+    return open;
   }
 
-  /** MIDI notes the player is expected to strike now; empty when nothing is due. */
+  /** MIDI notes the player is expected to strike first; empty when nothing is due. */
   expected(): readonly number[] {
-    const step = this.steps[this.current];
-    if (!step) return [];
-    if (this.opts.loop && step.time >= this.opts.loop.to) return [];
-    const early = EARLY_WINDOW * this.opts.tempo;
-    return step.time - this.t <= early ? step.midi : [];
+    return this.openSteps()[0]?.midi ?? [];
   }
 
-  /** Called when the detector heard the expected notes. Releases a wait and moves to the next step. */
-  reportMatch(): void {
-    if (this.expected().length === 0) return;
-    this.results[this.current] = 'hit';
-    this.current++;
+  /** Called when an open step (the oldest by default) was played. Releases a wait. */
+  reportMatch(index = this.openSteps()[0]?.index): void {
+    if (index === undefined || !this.openSteps().some((s) => s.index === index)) return;
+    this.results[index] = 'hit';
+    while (this.results[this.current] === 'hit') this.current++;
     this.isWaiting = false;
   }
 
@@ -183,6 +200,15 @@ export class PracticeSession {
       else if (r === 'missed') missed++;
     }
     return { hit, missed };
+  }
+
+  /** Moves past the steps before `time`; those not played count as missed while listening. */
+  private passStepsBefore(time: number): void {
+    for (; this.current < this.steps.length; this.current++) {
+      if (this.results[this.current] === 'hit') continue;
+      if (this.steps[this.current]!.time >= time) return;
+      if (this.opts.listening) this.results[this.current] = 'missed';
+    }
   }
 
   private firstStepAtOrAfter(time: number): number {

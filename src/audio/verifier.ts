@@ -1,4 +1,4 @@
-import type { DetectionResult, Detector } from './detector';
+import type { ChordResult, DetectionResult, Detector } from './detector';
 import { spectrumDb } from './fft';
 import { midiToFrequency } from './pitch';
 
@@ -14,9 +14,14 @@ export interface VerifierOptions {
   /**
    * Adaptive gate: frames must also peak this far above the room's ambient level. Ambient is the
    * quietest stretch heard so far (lowest 10th percentile of `ambientFrames` consecutive frame
-   * peaks), so continuous playing doesn't raise it. Needs one quiet moment, e.g. before the first note.
+   * peaks), so continuous playing doesn't raise it.
    */
   ambientMarginDb: number;
+  /**
+   * The ambient gate never rises above this level, so background noise, or playing from the very
+   * first second, can't shut out the piano. Set from the recordings in `test/fixtures/mic`.
+   */
+  maxGateDb: number;
   /** Length of the stretch the ambient estimate looks at (about 2 s at 60 calls per second). */
   ambientFrames: number;
   /** A note must have risen this much over the recent history, so ringing notes don't count as new. */
@@ -45,6 +50,7 @@ export const DEFAULT_VERIFIER_OPTIONS: VerifierOptions = {
   chordRelativeDb: 3,
   noiseGateDb: -50,
   ambientMarginDb: 50,
+  maxGateDb: -26,
   ambientFrames: 120,
   riseDb: 6,
   historyFrames: 30,
@@ -64,7 +70,8 @@ interface FrameContext {
   past: Float32Array[];
   binHz: number;
   threshold: number;
-  loudEnough: number;
+  /** Strongest peak in the frame, dB. */
+  max: number;
 }
 
 /** Semitone distances to the 2nd to 4th overtone of a lower note. */
@@ -100,7 +107,7 @@ export class FftVerifier implements Detector {
   detect(
     frame: Float32Array,
     sampleRate: number,
-    expectedMidi: readonly number[],
+    chords: readonly (readonly number[])[],
     candidates: readonly number[] = [],
   ): DetectionResult {
     const db = spectrumDb(frame);
@@ -110,19 +117,9 @@ export class FftVerifier implements Detector {
     const { floor, max } = stats(db, binHz, this.options.maxHz);
     this.trackAmbient(max);
 
-    if (max < this.gate()) return { match: false, confidence: 0, present: [], heard: [] };
-    const extra = Math.min(Math.max(expectedMidi.length - 1, 0), 3) * this.options.chordRelativeDb;
-    const ctx: FrameContext = { db, past, binHz, threshold: floor + this.options.prominenceDb, loudEnough: max - this.options.relativeDb - extra };
-
-    let confidence = expectedMidi.length === 0 ? 0 : 1;
-    const present: number[] = [];
-    for (const midi of expectedMidi) {
-      const score = this.scoreNote(ctx, midi, expectedMidi);
-      confidence = Math.min(confidence, score);
-      if (score >= 0.5) present.push(midi);
-    }
-    const heard = this.heardNotes(ctx, candidates, expectedMidi);
-    return { match: expectedMidi.length > 0 && confidence >= 0.5, confidence, present, heard };
+    if (max < this.gate()) return { chords: chords.map(() => ({ match: false, confidence: 0, present: [] })), heard: [] };
+    const ctx: FrameContext = { db, past, binHz, threshold: floor + this.options.prominenceDb, max };
+    return { chords: chords.map((c) => this.checkChord(ctx, c)), heard: this.heardNotes(ctx, candidates, chords.flat()) };
   }
 
   /** Clears note history. The ambient estimate is kept, since the room doesn't change between steps. */
@@ -141,12 +138,26 @@ export class FftVerifier implements Detector {
   private gate(): number {
     // No quiet stretch measured yet: only the fixed gate applies.
     if (this.ambient === Infinity) return this.options.noiseGateDb;
-    return Math.max(this.options.noiseGateDb, this.ambient + this.options.ambientMarginDb);
+    const { noiseGateDb, ambientMarginDb, maxGateDb } = this.options;
+    return Math.max(noiseGateDb, Math.min(maxGateDb, this.ambient + ambientMarginDb));
+  }
+
+  private checkChord(ctx: FrameContext, chord: readonly number[]): ChordResult {
+    let confidence = chord.length === 0 ? 0 : 1;
+    const present: number[] = [];
+    for (const midi of chord) {
+      const score = this.scoreNote(ctx, midi, chord);
+      confidence = Math.min(confidence, score);
+      if (score >= 0.5) present.push(midi);
+    }
+    return { match: confidence >= 0.5, confidence, present };
   }
 
   /** Confidence (0..1) that `midi` was just struck; at least 0.5 counts as heard. */
   private scoreNote(ctx: FrameContext, midi: number, expectedMidi: readonly number[]): number {
-    const { db, past, binHz, threshold, loudEnough } = ctx;
+    const { db, past, binHz, threshold, max } = ctx;
+    const { relativeDb, chordRelativeDb } = this.options;
+    const loudEnough = max - relativeDb - Math.min(Math.max(expectedMidi.length - 1, 0), 3) * chordRelativeDb;
     const now = this.noteLevel(db, binHz, threshold, midi, expectedMidi.includes(midi + 12));
     let score = now.score;
     if (now.level < loudEnough) score = Math.min(score, 0.4);

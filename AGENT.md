@@ -48,7 +48,7 @@ src/
   ui/        Svelte screens: library/, practice/
   platform/  Capacitor-specific code
 spikes/      temporary experiments, one folder each; removed once their decision is made
-test/fixtures/  real-piano recordings used as detection test data
+test/        detection tests that replay real-piano recordings (test/fixtures/mic)
 android/     committed Capacitor project; web assets are copied in by `cap sync`
 dev-tickets/ work plans per ticket (see above)
 BACKLOG.md   ideas and fixes not yet started
