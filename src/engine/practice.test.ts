@@ -11,6 +11,9 @@ const song: Song = {
   duration: 6,
 };
 
+/** Its first note is due at once. */
+const early: Song = { title: 'early', notes: [note(60, 0), note(62, 1)], duration: 2 };
+
 /** Ticks in small steps like a frame loop would. */
 function run(s: PracticeSession, seconds: number, frame = 1 / 60): void {
   for (let t = 0; t < seconds - 1e-9; t += frame) s.tick(Math.min(frame, seconds - t));
@@ -52,11 +55,11 @@ describe('PracticeSession flow mode', () => {
 
   it('exposes expected notes around the onset and drops them once late', () => {
     const s = new PracticeSession(song, { mode: 'flow' });
+    s.play();
     s.seek(0.7);
     expect(s.expected()).toEqual([]);
     s.seek(0.9);
     expect(s.expected()).toEqual([48, 60]);
-    s.play();
     run(s, 0.3);
     expect(s.expected()).toEqual([48, 60]);
     run(s, 0.1);
@@ -66,9 +69,9 @@ describe('PracticeSession flow mode', () => {
   it('moves to the next step on a match without stopping', () => {
     const s = new PracticeSession(song, { mode: 'flow' });
     s.seek(1);
+    s.play();
     s.reportMatch();
     expect(s.expected()).toEqual([]);
-    s.play();
     run(s, 0.9);
     expect(s.expected()).toEqual([64]);
   });
@@ -92,9 +95,9 @@ describe('PracticeSession wait mode', () => {
   it('accepts a step played slightly early and does not stop there', () => {
     const s = new PracticeSession(song);
     s.seek(1.85);
+    s.play();
     expect(s.expected()).toEqual([64]);
     s.reportMatch();
-    s.play();
     run(s, 0.5);
     expect(s.time).toBeCloseTo(2.35);
     expect(s.waiting).toBe(false);
@@ -102,14 +105,15 @@ describe('PracticeSession wait mode', () => {
 
   it('ignores matches when nothing is due', () => {
     const s = new PracticeSession(song);
-    s.reportMatch();
     s.play();
+    s.reportMatch();
     run(s, 2);
     expect(s.time).toBe(1);
   });
 
   it('scales the early window with tempo', () => {
     const s = new PracticeSession(song, { tempo: 0.5 });
+    s.play();
     s.seek(0.85);
     expect(s.expected()).toEqual([]);
     s.seek(0.95);
@@ -139,6 +143,7 @@ describe('PracticeSession wait mode', () => {
   it('keeps an early match when tempo changes', () => {
     const s = new PracticeSession(song);
     s.seek(1.9);
+    s.play();
     s.reportMatch();
     s.setOptions({ tempo: 0.8 });
     expect(s.expected()).toEqual([]);
@@ -296,10 +301,121 @@ describe('PracticeSession with fast notes', () => {
   it('opens one step at a time in wait mode', () => {
     const notes = [note(60, 0), note(62, 0.1), note(64, 0.2)];
     const s = new PracticeSession({ title: 'fast', notes, duration: 1 });
+    s.play();
     expect(s.openSteps()).toEqual([{ index: 0, midi: [60] }]);
     s.reportMatch(1);
     expect(s.openSteps()[0]!.index).toBe(0);
     s.reportMatch(0);
     expect(s.openSteps()).toEqual([{ index: 1, midi: [62] }]);
+  });
+});
+
+describe('PracticeSession count-in', () => {
+  it('stands still during the count-in, whatever the tempo, then moves', () => {
+    const s = new PracticeSession(song, { mode: 'flow', tempo: 0.5 });
+    s.play(3);
+    run(s, 2);
+    expect(s.time).toBe(0);
+    expect(s.countIn).toBeCloseTo(1);
+    run(s, 2);
+    expect(s.countIn).toBe(0);
+    expect(s.time).toBeCloseTo(0.5);
+  });
+
+  it('opens the first step near the end of the count-in', () => {
+    const s = new PracticeSession(early, { mode: 'flow' });
+    s.play(3);
+    run(s, 2.7);
+    expect(s.expected()).toEqual([]);
+    run(s, 0.2);
+    expect(s.expected()).toEqual([60]);
+    s.reportMatch();
+    run(s, 0.5);
+    expect(s.summary()).toEqual({ hit: 1, missed: 0 });
+  });
+
+  it('is called off by a pause', () => {
+    const s = new PracticeSession(song, { mode: 'flow' });
+    s.play(3);
+    run(s, 1);
+    s.pause();
+    run(s, 5);
+    expect(s.time).toBe(0);
+    expect(s.countIn).toBe(0);
+  });
+
+  it('is not started by a seek or a loop restart', () => {
+    const s = new PracticeSession(song, { mode: 'flow', loop: { from: 1, to: 2 } });
+    s.play();
+    run(s, 1.5);
+    expect(s.countIn).toBe(0);
+    expect(s.time).toBeCloseTo(1.5, 1);
+    s.seek(1.2);
+    expect(s.countIn).toBe(0);
+  });
+
+  it('is skipped in wait mode', () => {
+    const s = new PracticeSession(song);
+    s.play(3);
+    expect(s.countIn).toBe(0);
+  });
+});
+
+describe('PracticeSession while paused', () => {
+  it('ignores notes before the song has started', () => {
+    const s = new PracticeSession(early);
+    expect(s.expected()).toEqual([]);
+    s.reportMatch();
+    expect(s.summary()).toEqual({ hit: 0, missed: 0 });
+  });
+
+  it('still waits for the same step after a note played during the pause', () => {
+    const s = new PracticeSession(song);
+    s.play();
+    run(s, 2);
+    s.pause();
+    expect(s.expected()).toEqual([]);
+    s.reportMatch();
+    s.reportMatch(0);
+    s.play();
+    run(s, 1);
+    expect(s.time).toBe(1);
+    expect(s.expected()).toEqual([48, 60]);
+    expect(s.summary()).toEqual({ hit: 0, missed: 0 });
+  });
+});
+
+describe('PracticeSession option changes', () => {
+  function playedOne() {
+    const s = new PracticeSession(song);
+    s.play();
+    run(s, 2);
+    s.reportMatch();
+    run(s, 3);
+    return s;
+  }
+
+  it('keeps results and the wait when only tempo or loop changes', () => {
+    const s = playedOne();
+    s.setOptions({ mode: 'wait', tempo: 0.8, hands: ['left', 'right'], loop: null });
+    expect(s.summary()).toEqual({ hit: 1, missed: 0 });
+    expect(s.waiting).toBe(true);
+    s.setOptions({ hands: ['right', 'left'], loop: { from: 1.5, to: 4 } });
+    expect(s.summary()).toEqual({ hit: 1, missed: 0 });
+    expect(s.waiting).toBe(true);
+  });
+
+  it('keeps the final score when the tempo changes afterwards', () => {
+    const s = new PracticeSession(song, { mode: 'flow' });
+    s.play();
+    run(s, 7);
+    s.setOptions({ tempo: 0.5, hands: ['left', 'right'] });
+    expect(s.summary()).toEqual({ hit: 0, missed: 4 });
+  });
+
+  it('clears results when the hand changes', () => {
+    const s = playedOne();
+    s.setOptions({ hands: ['right'] });
+    expect(s.summary()).toEqual({ hit: 0, missed: 0 });
   });
 });

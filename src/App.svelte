@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Piano } from './audio/piano';
   import { connectBackButton } from './platform/back-button';
   import type { LibraryEntry } from './song/library';
   import { indexedDbStorage } from './song/storage';
@@ -8,6 +9,9 @@
 
   const storage = indexedDbStorage();
   const back = new BackStack();
+  const piano = new Piano();
+  // A failure is shown, and can be retried, when the sound is needed.
+  piano.load().catch(() => {});
   let selected = $state<LibraryEntry>();
   let leaveSong = $state<() => void>();
   connectBackButton();
@@ -19,7 +23,7 @@
 </script>
 
 {#if selected}
-  <PracticeScreen song={selected.song} {back} onExit={leaveSong} />
+  <PracticeScreen song={selected.song} {piano} {back} onExit={leaveSong} />
 {:else}
   <LibraryScreen {storage} onselect={openSong} />
 {/if}
