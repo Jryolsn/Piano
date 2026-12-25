@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { PracticeSession } from '../engine/practice';
+import { builtinEntries } from '../song/library';
 import type { Note } from '../song/model';
 import { SCHEDULE_AHEAD, SongPlayer, type NoteOutput } from './song-player';
 
@@ -92,9 +94,33 @@ describe('SongPlayer', () => {
     const { out, played } = fakeOutput();
     const player = new SongPlayer(notes, out);
     player.update(0, 1, true);
-    player.reset();
+    player.reset(0.95);
     played.length = 0;
     player.update(0.95, 1, true);
     expect(played.map((p) => p.midi)).toEqual([64]);
+  });
+
+  it('plays a note exactly at the seek position', () => {
+    const { out, played } = fakeOutput();
+    const player = new SongPlayer(notes, out);
+    player.update(0, 1, true);
+    player.reset(1);
+    played.length = 0;
+    player.update(1 + 1 / 60, 1, true);
+    expect(played.map((p) => p.midi)).toEqual([64]);
+  });
+
+  it.each(builtinEntries().map((e) => [e.title, e.song] as const))('plays every note of %s once', (_title, song) => {
+    const { out, played } = fakeOutput(0.02);
+    const session = new PracticeSession(song, { mode: 'flow', listening: false });
+    const player = new SongPlayer(song.notes, out);
+    player.update(session.time, 1, false);
+    session.play();
+    while (session.playing) {
+      session.tick(1 / 60);
+      out.currentTime += 1 / 60;
+      player.update(session.time, 1, session.playing);
+    }
+    expect(played.map((p) => p.midi)).toEqual(song.notes.map((n) => n.midi));
   });
 });

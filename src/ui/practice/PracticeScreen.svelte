@@ -121,13 +121,13 @@
   function start(mode: SongMode) {
     settings.mode = mode;
     saveSongMode(mode);
-    if (ended) seek(loop?.from ?? 0);
     togglePlay();
   }
 
   function togglePlay() {
     if (session.playing) session.pause();
     else {
+      if (ended) seek(loop?.from ?? 0);
       if (usesMic(settings.mode) && mic !== 'on') void startMic();
       else if (!usesMic(settings.mode)) void stopMic();
       void piano.resume();
@@ -141,7 +141,7 @@
     session.seek(Math.min(song.duration, Math.max(0, to)));
     time = session.time;
     listener.reset();
-    player.reset();
+    player.reset(session.time);
   }
 
   /** Dragging the notes moves the song; it stays paused meanwhile and resumes if it was playing. */
