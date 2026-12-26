@@ -11,6 +11,13 @@ export function isBlack(midi: number): boolean {
   return BLACK_PITCH_CLASSES.has(((midi % 12) + 12) % 12);
 }
 
+const NOTE_NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+
+/** Name without octave, e.g. `F♯`. */
+export function noteName(midi: number): string {
+  return NOTE_NAMES[((midi % 12) + 12) % 12]!;
+}
+
 export interface KeyRange {
   low: number;
   high: number;

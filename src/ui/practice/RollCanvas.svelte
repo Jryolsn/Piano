@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { RollRenderer, type RollFrame } from '../../render/roll';
+  import { Sparks } from '../../render/sparks';
   import { dragToSeconds } from '../../render/timeline';
   import { isTap, TAP_MAX_DISTANCE } from './gestures';
   import type { Note } from '../../song/model';
@@ -101,7 +102,8 @@
   });
 
   onMount(() => {
-    const r = new RollRenderer(canvas);
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const r = new RollRenderer(canvas, reducedMotion ? null : new Sparks());
     renderer = r;
     r.setSong(notes);
 
@@ -115,7 +117,7 @@
       // Clamp so a backgrounded tab does not jump the song forward.
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
-      r.draw(frame(dt));
+      r.draw(frame(dt), dt);
       raf = requestAnimationFrame(loop);
     });
 

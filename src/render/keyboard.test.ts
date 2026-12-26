@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Note } from '../song/model';
-import { isBlack, keyRangeFor, layoutKeys } from './keyboard';
+import { isBlack, keyRangeFor, layoutKeys, noteName } from './keyboard';
 
 const note = (midi: number): Note => ({ midi, time: 0, duration: 1, hand: 'right' });
 
@@ -44,5 +44,11 @@ describe('layoutKeys', () => {
     const cSharp = keys.find((k) => k.midi === 61)!;
     expect(cSharp.x + cSharp.width / 2).toBeCloseTo(100);
     expect(keys.indexOf(cSharp)).toBeGreaterThan(6);
+  });
+});
+
+describe('noteName', () => {
+  it('names keys without octave', () => {
+    expect([60, 61, 71, 21].map(noteName)).toEqual(['C', 'C♯', 'B', 'A']);
   });
 });
