@@ -29,8 +29,10 @@ export interface VerifierOptions {
   /** Number of previous calls kept for the rise check. */
   historyFrames: number;
   harmonics: number;
-  /** Search window around each harmonic, in cents. */
+  /** How far a partial may lie from its harmonic, in cents. */
   toleranceCents: number;
+  /** Extra distance allowed for the error in measuring a partial's frequency, in spectrum bins. */
+  toleranceBins: number;
   maxHz: number;
   /** Above this fundamental the phone mic reliably picks up h1, so it is required. */
   fundamentalRequiredHz: number;
@@ -40,7 +42,7 @@ export interface VerifierOptions {
   oddEvenDb: number;
   /** Reject when the octave below's odd partials are within this many dB of the note. */
   subOctaveDb: number;
-  /** The note's main partial must exceed the spectrum a semitone either side by this much. */
+  /** A partial must exceed the spectrum on either side of it by this much; thuds and rumble don't. */
   contrastDb: number;
 }
 
@@ -56,6 +58,7 @@ export const DEFAULT_VERIFIER_OPTIONS: VerifierOptions = {
   historyFrames: 30,
   harmonics: 6,
   toleranceCents: 30,
+  toleranceBins: 0.25,
   maxHz: 5000,
   fundamentalRequiredHz: 100,
   lowNotePartials: 3,
@@ -74,8 +77,8 @@ interface FrameContext {
   max: number;
 }
 
-/** Semitone distances to the 2nd to 4th overtone of a lower note. */
-const OVERTONE_INTERVALS = [12, 19, 24];
+/** Semitone distances from a note to its 2nd to 7th harmonic. */
+const HARMONIC_INTERVALS = [12, 19, 24, 28, 31, 34];
 
 interface NoteLevel {
   score: number;
@@ -136,8 +139,7 @@ export class FftVerifier implements Detector {
   }
 
   private gate(): number {
-    // No quiet stretch measured yet: only the fixed gate applies.
-    if (this.ambient === Infinity) return this.options.noiseGateDb;
+    // Until the room has been measured, assume it is noisy (ambient is Infinity, so `maxGateDb` applies).
     const { noiseGateDb, ambientMarginDb, maxGateDb } = this.options;
     return Math.max(noiseGateDb, Math.min(maxGateDb, this.ambient + ambientMarginDb));
   }
@@ -163,7 +165,7 @@ export class FftVerifier implements Detector {
     if (now.level < loudEnough) score = Math.min(score, 0.4);
     // Cheap checks first: the history comparison costs one pass per past frame.
     if (score < 0.5) return score;
-    const minPast = Math.min(...past.map((p) => this.noteLevel(p, binHz, -Infinity, midi, true).level));
+    const minPast = Math.min(...past.map((p) => this.pastLevel(p, binHz, midi)));
     if (past.length > 0 && now.level - minPast < this.options.riseDb) score = Math.min(score, 0.4);
     if (!expectedMidi.includes(midi - 12) && this.subOctaveSounds(db, binHz, threshold, midi, now.level)) {
       score = Math.min(score, 0.4);
@@ -171,10 +173,19 @@ export class FftVerifier implements Detector {
     return score;
   }
 
-  /** Candidates that were just struck. Overtones of a lower note that was not asked for are dropped. */
+  /**
+   * Candidates that were just struck. Nobody asked for the unexpected ones, so those are dropped when
+   * other notes explain them: as an overtone of a sounding note, or as the common bass of a chord.
+   */
   private heardNotes(ctx: FrameContext, candidates: readonly number[], expectedMidi: readonly number[]): number[] {
     const struck = candidates.filter((m) => this.scoreNote(ctx, m, expectedMidi) >= 0.5);
-    return struck.filter((m) => expectedMidi.includes(m) || !OVERTONE_INTERVALS.some((i) => struck.includes(m - i)));
+    const sounds = (m: number) => this.noteLevel(ctx.db, ctx.binHz, ctx.threshold, m, true).score >= 0.5;
+    return struck.filter(
+      (m) =>
+        expectedMidi.includes(m) ||
+        (!HARMONIC_INTERVALS.some((i) => sounds(m - i)) &&
+          HARMONIC_INTERVALS.filter((i) => struck.includes(m + i)).length < 2),
+    );
   }
 
   private noteLevel(db: Float32Array, binHz: number, threshold: number, midi: number, octaveExpected: boolean): NoteLevel {
@@ -185,16 +196,12 @@ export class FftVerifier implements Detector {
     let odd = false;
     let fundamental = false;
     let level = -Infinity;
-    let strongest = 1;
     let oddLevel = -Infinity;
     let evenLevel = -Infinity;
     for (let h = 1; h <= harmonics && h * f0 < maxHz; h++) {
       checked++;
       const peak = this.peakNear(db, binHz, h * f0);
-      if (peak > level) {
-        level = peak;
-        strongest = h;
-      }
+      level = Math.max(level, peak);
       if (h % 2 === 1) oddLevel = Math.max(oddLevel, peak);
       else evenLevel = Math.max(evenLevel, peak);
       if (peak >= threshold) {
@@ -207,16 +214,8 @@ export class FftVerifier implements Detector {
     const needed = checked <= 2 ? 1 : f0 < this.options.fundamentalRequiredHz ? this.options.lowNotePartials : 2;
     // An expected note an octave up legitimately boosts the even partials.
     const octaveAbove = !octaveExpected && evenLevel - oddLevel > this.options.oddEvenDb;
-    // Smeared energy from a neighbouring note (attack transients, fast repeats) is not a note.
-    const main = fundamental ? 1 : strongest;
-    const semitone = 2 ** (1 / 12);
-    const at = (hz: number) => db[Math.round(hz / binHz)] ?? -Infinity;
-    const beside = Math.max(at((main * f0) / semitone), at(main * f0 * semitone));
-    // Only meaningful where a semitone spans several bins; lower down the window can't resolve it.
-    const resolvable = main * f0 * (semitone - 1) >= 2.5 * binHz;
-    const distinct = !resolvable || this.peakNear(db, binHz, main * f0) - beside >= this.options.contrastDb;
     const ok =
-      present >= needed && odd && distinct && !octaveAbove && (fundamental || f0 < fundamentalRequiredHz);
+      present >= needed && odd && !octaveAbove && (fundamental || f0 < fundamentalRequiredHz);
     const fraction = present / Math.max(checked, 1);
     return { score: ok ? 0.5 + 0.5 * fraction : 0.4 * fraction, level };
   }
@@ -235,12 +234,36 @@ export class FftVerifier implements Detector {
     return [lo, Math.min(db.length - 2, Math.max(lo + 1, Math.ceil((hz * ratio) / binHz)))];
   }
 
-  /** Level of the local peak within the tolerance window, or -Infinity if the window holds only a slope. */
+  /** Strongest level at the note's harmonics, peak or not, so a ringing note never looks silent. */
+  private pastLevel(db: Float32Array, binHz: number, midi: number): number {
+    const { harmonics, maxHz } = this.options;
+    const f0 = midiToFrequency(midi);
+    let level = -Infinity;
+    for (let h = 1; h <= harmonics && h * f0 < maxHz; h++) {
+      const [lo, hi] = this.window(db, binHz, h * f0);
+      for (let i = lo; i <= hi; i++) level = Math.max(level, db[i]!);
+    }
+    return level;
+  }
+
+  /** Level of the partial at `hz`, or -Infinity when there is no distinct peak at that frequency. */
   private peakNear(db: Float32Array, binHz: number, hz: number): number {
     const [lo, hi] = this.window(db, binHz, hz);
     let at = lo;
     for (let i = lo; i <= hi; i++) if (db[i]! > db[at]!) at = i;
-    return db[at]! >= db[at - 1]! && db[at]! >= db[at + 1]! ? db[at]! : -Infinity;
+    const [before, peak, after] = [db[at - 1]!, db[at]!, db[at + 1]!];
+    if (peak < before || peak < after) return -Infinity;
+
+    // The peak of a parabola through the three bins tells bass semitones apart, which are only a bin or so wide.
+    const curve = before - 2 * peak + after;
+    const peakHz = (at + (curve === 0 ? 0 : (0.5 * (before - after)) / curve)) * binHz;
+    const tolerance = hz * (2 ** (this.options.toleranceCents / 1200) - 1) + this.options.toleranceBins * binHz;
+    if (Math.abs(peakHz - hz) > tolerance) return -Infinity;
+
+    // A steady tone is at most two bins wide on each side.
+    const apart = Math.max(3, Math.round((hz * (2 ** (1 / 12) - 1)) / binHz));
+    const beside = Math.max(db[at - apart] ?? -Infinity, db[at + apart] ?? -Infinity);
+    return peak - beside >= this.options.contrastDb ? peak : -Infinity;
   }
 }
 

@@ -12,6 +12,7 @@ Så används filen:
 ## Att göra
 
 - 2026-11-21 — Bättre detektering i basen (under C3): längre analysfönster eller CQT.
+- 2026-12-26 — Tal nära telefonen kan tas för toner. Behöver en inspelning av tal vid pianot att prova mot.
 - 2026-11-21 — Mikrofonspike del 2: `getUserMedia` och latens i Capacitor-appen på Android.
 - 2026-11-21 — Spela in tagningen med höga toner igen, med fastare anslag.
 
