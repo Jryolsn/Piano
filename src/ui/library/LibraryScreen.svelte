@@ -17,8 +17,9 @@
   interface Props {
     storage: SongStorage;
     onselect: (entry: LibraryEntry) => void;
+    onfindmore: () => void;
   }
-  const { storage, onselect }: Props = $props();
+  const { storage, onselect, onfindmore }: Props = $props();
 
   const LEVELS = [
     { name: 'Lätt', test: (d: number) => d <= 1 },
@@ -158,7 +159,10 @@
 {/snippet}
 
 <main>
-  <h1>Välj en låt</h1>
+  <header>
+    <h1>Välj en låt</h1>
+    <button class="button" onclick={onfindmore}>Hitta fler låtar</button>
+  </header>
 
   {#if imported.length}{@render own()}{/if}
   {#each levels as level (level.name)}
@@ -186,6 +190,13 @@
     padding: calc(env(safe-area-inset-top) + clamp(1.5rem, 5vw, 3.5rem))
       calc(env(safe-area-inset-right) + clamp(1.25rem, 4vw, 3rem)) 4rem
       calc(env(safe-area-inset-left) + clamp(1.25rem, 4vw, 3rem));
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
   }
   h1 {
     margin: 0;

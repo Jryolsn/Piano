@@ -15,6 +15,7 @@ export interface LibraryEntry {
 export interface StoredSong {
   id: string;
   importedAt: number;
+  composer?: string;
   song: Song;
 }
 
@@ -50,7 +51,21 @@ export async function importMidiFile(
   id: string = crypto.randomUUID(),
 ): Promise<LibraryEntry> {
   const song = songFromMidi(file.data, file.name.replace(/\.midi?$/i, ''));
-  const stored: StoredSong = { id, importedAt: now, song };
+  return store(storage, { id, importedAt: now, song });
+}
+
+/** Stores a MIDI file under a known title and composer instead of the names in the file. */
+export async function saveMidi(
+  storage: SongStorage,
+  data: ArrayBuffer,
+  { id, title, composer }: { id: string; title: string; composer: string },
+  now = Date.now(),
+): Promise<LibraryEntry> {
+  const song = { ...songFromMidi(data, title), title };
+  return store(storage, { id, importedAt: now, composer, song });
+}
+
+async function store(storage: SongStorage, stored: StoredSong): Promise<LibraryEntry> {
   await storage.put(stored);
   return toEntry(stored);
 }
@@ -70,5 +85,5 @@ export async function renameImported(storage: SongStorage, id: string, title: st
 }
 
 function toEntry(s: StoredSong): LibraryEntry {
-  return { id: s.id, title: s.song.title, source: 'imported', song: s.song };
+  return { id: s.id, title: s.song.title, composer: s.composer, source: 'imported', song: s.song };
 }

@@ -1,0 +1,68 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { addCatalogSong, searchCatalog, type CatalogSong } from './catalog';
+import { CATALOG } from './catalog-songs';
+import { importedEntries, type SongStorage, type StoredSong } from './library';
+import { songFromMidi } from './midi';
+import { handsIn } from './model';
+
+const file = (id: string) => `public/songs/${id}.mid`;
+const titles = (songs: CatalogSong[]) => songs.map((s) => s.title);
+
+function memoryStorage(): SongStorage {
+  const songs = new Map<string, StoredSong>();
+  return {
+    getAll: async () => [...songs.values()],
+    put: async (s) => void songs.set(s.id, s),
+    delete: async (id) => void songs.delete(id),
+  };
+}
+
+describe('catalogue files', () => {
+  it('has one file per song and no others', () => {
+    expect(readdirSync('public/songs').sort()).toEqual(CATALOG.map((s) => `${s.id}.mid`).sort());
+  });
+
+  it.each(CATALOG)('$id is playable with both hands and has the right length', (song) => {
+    expect(existsSync(file(song.id))).toBe(true);
+    const parsed = songFromMidi(new Uint8Array(readFileSync(file(song.id))), song.title);
+    expect(handsIn(parsed)).toEqual(['left', 'right']);
+    expect(Math.round(parsed.duration)).toBe(song.seconds);
+  });
+});
+
+describe('searchCatalog', () => {
+  it('matches title and composer without case or accents', () => {
+    expect(titles(searchCatalog('fur elise'))).toEqual(['Für Elise']);
+    expect(titles(searchCatalog('SATIE 2'))).toEqual(['Gymnopédie nr 2']);
+    expect(titles(searchCatalog('trolltag'))).toEqual(['Trolltåg']);
+  });
+
+  it('filters by level and returns everything for an empty search', () => {
+    expect(searchCatalog(' ')).toHaveLength(CATALOG.length);
+    expect(searchCatalog('', 1).every((s) => s.level === 1)).toBe(true);
+    expect(searchCatalog('elise', 1)).toEqual([]);
+  });
+});
+
+describe('addCatalogSong', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const song = CATALOG.find((s) => s.id === 'fur-elise')!;
+
+  it('saves the song once, with the title and composer from the catalogue', async () => {
+    vi.stubGlobal('fetch', async (url: string) => new Response(readFileSync(url.replace('/base/', 'public/songs/'))));
+    const storage = memoryStorage();
+    await addCatalogSong(storage, song, '/base/');
+    await addCatalogSong(storage, song, '/base/');
+    const entries = await importedEntries(storage);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ title: 'Für Elise', composer: 'Ludwig van Beethoven', source: 'imported' });
+  });
+
+  it('saves nothing when the file is missing', async () => {
+    vi.stubGlobal('fetch', async () => new Response(null, { status: 404 }));
+    const storage = memoryStorage();
+    await expect(addCatalogSong(storage, song)).rejects.toThrow();
+    expect(await storage.getAll()).toEqual([]);
+  });
+});
