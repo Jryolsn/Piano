@@ -3,9 +3,11 @@ import {
   engineModeFor,
   handsFor,
   loadChordNames,
+  loadMetronome,
   loadSongMode,
   playsSound,
   saveChordNames,
+  saveMetronome,
   saveSongMode,
 } from './settings';
 
@@ -52,6 +54,18 @@ describe('chord names storage', () => {
     expect(loadChordNames(storage)).toBe(true);
     saveChordNames(false, storage);
     expect(loadChordNames(storage)).toBe(false);
+  });
+});
+
+describe('metronome storage', () => {
+  it('is off until it is switched on, and then remembered', () => {
+    const data = new Map<string, string>();
+    const storage = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
+    expect(loadMetronome(storage)).toBe(false);
+    saveMetronome(true, storage);
+    expect(loadMetronome(storage)).toBe(true);
+    saveMetronome(false, storage);
+    expect(loadMetronome(storage)).toBe(false);
   });
 });
 

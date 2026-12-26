@@ -1,9 +1,11 @@
 <script lang="ts">
   import { flushSync, onMount, untrack } from 'svelte';
+  import { Metronome } from '../../audio/metronome';
   import { MicSession } from '../../audio/mic';
   import type { Piano } from '../../audio/piano';
   import { PracticeListener } from '../../audio/practice-listener';
   import { SongPlayer } from '../../audio/song-player';
+  import { TimedPlayer } from '../../audio/timed-player';
   import { FftVerifier } from '../../audio/verifier';
   import { PracticeSession, type LoopRange } from '../../engine/practice';
   import type { RollFrame } from '../../render/roll';
@@ -12,7 +14,7 @@
   import { createKeepAwake } from '../../platform/keep-awake';
   import { onHidden } from '../../platform/visibility';
   import { chordAt, leftHandChords } from '../../song/chords';
-  import { handsIn, type Song } from '../../song/model';
+  import { barAt, handsIn, type Song } from '../../song/model';
   import RollCanvas from './RollCanvas.svelte';
   import ModePicker from './ModePicker.svelte';
   import SettingsPanel from './SettingsPanel.svelte';
@@ -27,10 +29,13 @@
     defaultSettings,
     engineModeFor,
     handsFor,
+    hasBeat,
     loadChordNames,
+    loadMetronome,
     loadSongMode,
     playsSound,
     saveChordNames,
+    saveMetronome,
     saveSongMode,
     usesMic,
     type PracticeSettings,
@@ -49,7 +54,12 @@
 
   let { song, composer, piano, back, onExit }: Props = $props();
 
-  let settings = $state<PracticeSettings>({ ...defaultSettings, mode: loadSongMode(), chordNames: loadChordNames() });
+  let settings = $state<PracticeSettings>({
+    ...defaultSettings,
+    mode: loadSongMode(),
+    chordNames: loadChordNames(),
+    metronome: loadMetronome(),
+  });
   let loop = $state<LoopRange | null>(null);
   let panelOpen = $state(false);
   let closeSettings = () => {};
@@ -80,9 +90,15 @@
   // Only the practiced hand is heard.
   const player = $derived(new SongPlayer(song.notes.filter((n) => handsFor(settings.hand).includes(n.hand)), piano));
   const audible = $derived(playsSound(settings.mode));
+  const metronome = new Metronome();
+  const clicker = $derived(
+    new TimedPlayer(song.beats ?? [], metronome, (beat, when) => metronome.click(beat.bar !== undefined, when)),
+  );
+  const clicking = $derived(settings.metronome && hasBeat(settings.mode));
 
   $effect(() => saveSongMode(settings.mode));
   $effect(() => saveChordNames(settings.chordNames));
+  $effect(() => saveMetronome(settings.metronome));
 
   $effect(() => {
     session.setOptions({
@@ -109,6 +125,8 @@
     const s = untrack(() => session);
     s.tick(dt);
     untrack(() => player.update(s.time, s.options.tempo, s.playing && audible));
+    // During the count-in the position is still ahead, so the first click can be scheduled in time.
+    untrack(() => clicker.update(s.time - s.countIn * s.options.tempo, s.options.tempo, s.playing && clicking));
     const source = micSession.source;
     if (source) {
       if (listener.process(source.read(), source.sampleRate, s)) flashHit(listener.played);
@@ -147,6 +165,7 @@
   const shown = $derived(playing || resumeAfterScrub);
   const atStart = $derived(time === 0);
   const ended = $derived(!playing && time >= song.duration);
+  const bar = $derived(shown ? null : barAt(song, time));
   const summary = $derived(ended ? session.summary() : null);
 
   const shownProblem = $derived(problem && concerns(problem, settings.mode) ? problem : null);
@@ -178,6 +197,7 @@
     closeSettings();
     problem = null;
     const attempt = ++startAttempt;
+    if (clicking) void metronome.resume();
     if (usesMic(settings.mode)) {
       if (!micOn) {
         pending = 'mic';
@@ -218,6 +238,7 @@
     time = session.time;
     listener.reset();
     player.reset(session.time);
+    clicker.reset(session.time);
   }
 
   /** Dragging the notes moves the song; it stays paused meanwhile and resumes if it was playing. */
@@ -269,6 +290,7 @@
     cancelStart();
     halt();
     piano.suspend();
+    void metronome.close();
   }
 
   $effect(() => {
@@ -352,6 +374,7 @@
       startAttempt++;
       void micSession.stop();
       piano.suspend();
+      void metronome.close();
     };
   });
 </script>
@@ -378,7 +401,7 @@
 
 <div class="screen">
   <RollCanvas
-    notes={song.notes}
+    {song}
     label="Noter till {song.title}"
     {frame}
     lookahead={settings.lookahead}
@@ -437,7 +460,7 @@
         {/if}
         <div class="now" class:covered={atStart || ended}>
           <span class="name">{song.title}</span>
-          <span class="time">{formatTime(time)} / {formatTime(song.duration)}</span>
+          <span class="time">{formatTime(time)} / {formatTime(song.duration)}{#if bar}{' '}· Takt {bar.bar} av {bar.of}{/if}</span>
         </div>
         <button class="round-button" onclick={openSettings} aria-label="Inställningar"><Icon name="settings" /></button>
       </div>
@@ -464,6 +487,7 @@
         bind:settings
         twoHands={handsIn(song).length > 1}
         hasChords={chords.length > 0}
+        beats={song.beats}
         looping={!!loop}
         onToggleLoop={() => (loop = loop ? null : startLoop(time, song.duration))}
         onClose={() => closeSettings()}

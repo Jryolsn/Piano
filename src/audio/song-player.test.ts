@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { PracticeSession } from '../engine/practice';
 import { builtinEntries } from '../song/library';
 import type { Note } from '../song/model';
-import { SCHEDULE_AHEAD, SongPlayer, type NoteOutput } from './song-player';
+import { SongPlayer, type NoteOutput } from './song-player';
+import { SCHEDULE_AHEAD } from './timed-player';
 
 function note(midi: number, time: number, duration = 0.5): Note {
   return { midi, time, duration, hand: 'right' };

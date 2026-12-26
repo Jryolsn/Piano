@@ -58,10 +58,10 @@ export async function importMidiFile(
 export async function saveMidi(
   storage: SongStorage,
   data: ArrayBuffer,
-  { id, title, composer }: { id: string; title: string; composer: string },
+  { id, title, composer, barStarts }: { id: string; title: string; composer: string; barStarts?: readonly number[] },
   now = Date.now(),
 ): Promise<LibraryEntry> {
-  const song = { ...songFromMidi(data, title), title };
+  const song = { ...songFromMidi(data, title, barStarts), title };
   return store(storage, { id, importedAt: now, composer, song });
 }
 

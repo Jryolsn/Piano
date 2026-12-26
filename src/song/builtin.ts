@@ -1,5 +1,6 @@
+import { beatsFor } from './beats';
 import type { Song } from './model';
-import { parseHand } from './notation';
+import { barBeats, parseHand } from './notation';
 
 /**
  * Built-in songs: public-domain melodies in the project's own simple arrangements (MIT).
@@ -130,9 +131,14 @@ export function arrangementToSong(a: Arrangement): Song {
     ...parseHand(a.right, 'right', a.bpm),
     ...(a.left ? parseHand(a.left, 'left', a.bpm) : []),
   ].sort((x, y) => x.time - y.time || x.midi - y.midi);
+  const duration = Math.max(...notes.map((n) => n.time + n.duration));
+  const secondsPerBeat = 60 / a.bpm;
+  const pickup = (barBeats(a.right)[0] ?? 0) % a.beatsPerBar;
+  const beats = beatsFor([{ at: 0, beats: a.beatsPerBar, unit: 4 }], duration / secondsPerBeat, [pickup]);
   return {
     title: a.title,
     notes,
-    duration: Math.max(...notes.map((n) => n.time + n.duration)),
+    beats: beats.map((b) => ({ ...b, time: b.time * secondsPerBeat })),
+    duration,
   };
 }

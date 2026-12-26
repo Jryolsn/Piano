@@ -6,6 +6,8 @@ export const theme = {
   /** Lanes above the black keys, so a note is easy to follow down to its key. */
   blackLane: 'rgba(0, 0, 0, 0.17)',
   octaveLine: 'rgba(244, 238, 224, 0.1)',
+  /** Where a bar starts. Faint: it should be found when looked for, not seen all the time. */
+  barLine: 'rgba(244, 238, 224, 0.2)',
   /** Loop start and end lines on the roll. */
   loop: '#f4eee0',
   /** Felt strip where the notes meet the keys, like on a grand piano. */

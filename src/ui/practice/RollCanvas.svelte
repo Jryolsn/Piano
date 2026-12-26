@@ -4,10 +4,10 @@
   import { Sparks } from '../../render/sparks';
   import { dragToSeconds } from '../../render/timeline';
   import { isTap, TAP_MAX_DISTANCE } from './gestures';
-  import type { Note } from '../../song/model';
+  import type { Song } from '../../song/model';
 
   interface Props {
-    notes: readonly Note[];
+    song: Song;
     /** Name for screen readers. */
     label: string;
     /** Called once per animation frame with the elapsed seconds; returns what to draw. */
@@ -22,7 +22,7 @@
     onScrub?: (phase: 'start' | 'move' | 'end', seconds?: number) => void;
   }
 
-  let { notes, label, frame, lookahead, onKeyDown, onKeyUp, onTap, onScrub }: Props = $props();
+  let { song, label, frame, lookahead, onKeyDown, onKeyUp, onTap, onScrub }: Props = $props();
   /** Key held by each active pointer, so multi-touch chords work. */
   const held = new Map<number, number>();
 
@@ -98,14 +98,14 @@
   let renderer: RollRenderer | undefined;
 
   $effect(() => {
-    renderer?.setSong(notes);
+    renderer?.setSong(song.notes, song.beats);
   });
 
   onMount(() => {
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const r = new RollRenderer(canvas, reducedMotion ? null : new Sparks());
     renderer = r;
-    r.setSong(notes);
+    r.setSong(song.notes, song.beats);
 
     const observer = new ResizeObserver(() => {
       r.resize(canvas.clientWidth, canvas.clientHeight, window.devicePixelRatio || 1);

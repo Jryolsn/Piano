@@ -5,6 +5,7 @@
     | 'settings'
     | 'loop'
     | 'chord'
+    | 'metronome'
     | 'edit'
     | 'delete'
     | 'close'
@@ -75,6 +76,8 @@
       <ellipse cx="11.5" cy="18" rx="4" ry="2.6" />
       <ellipse cx="11.5" cy="12" rx="4" ry="2.6" />
       <ellipse cx="11.5" cy="6" rx="4" ry="2.6" />
+    {:else if name === 'metronome'}
+      <path d="M9.5 3.5h5l4 17h-13zM6.7 15.5h10.6M12 15.5l6.5-9" />
     {:else if name === 'edit'}
       <path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z" />
       <path d="M14.5 6.5l3 3" />

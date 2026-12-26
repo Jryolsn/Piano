@@ -22,11 +22,20 @@ export interface PracticeSettings {
   lookahead: number;
   /** Show the name of the chord the left hand plays. */
   chordNames: boolean;
+  /** Click on every beat. */
+  metronome: boolean;
 }
 
 export const LOOKAHEAD_RANGE = { min: 1, max: 10, step: 0.5 } as const;
 
-export const defaultSettings: PracticeSettings = { mode: 'wait', tempo: 1, hand: 'both', lookahead: 4, chordNames: true };
+export const defaultSettings: PracticeSettings = {
+  mode: 'wait',
+  tempo: 1,
+  hand: 'both',
+  lookahead: 4,
+  chordNames: true,
+  metronome: false,
+};
 
 export function handsFor(choice: HandChoice): Hand[] {
   return choice === 'both' ? ['left', 'right'] : [choice];
@@ -45,7 +54,14 @@ export function playsSound(mode: SongMode): boolean {
   return !usesMic(mode);
 }
 
+/** Vänta stands still between the notes, so there is no steady beat to click. */
+export function hasBeat(mode: SongMode): boolean {
+  return mode !== 'wait';
+}
+
 const MODE_KEY = 'pianoapp.mode';
+const CHORD_NAMES_KEY = 'pianoapp.chordNames';
+const METRONOME_KEY = 'pianoapp.metronome';
 
 /** Last chosen mode, so it is preselected next time. */
 export function loadSongMode(storage?: Pick<Storage, 'getItem'>): SongMode {
@@ -57,15 +73,21 @@ export function saveSongMode(mode: SongMode, storage?: Pick<Storage, 'setItem'>)
   write(MODE_KEY, mode, storage);
 }
 
-const CHORD_NAMES_KEY = 'pianoapp.chordNames';
-
 export function loadChordNames(storage?: Pick<Storage, 'getItem'>): boolean {
   const v = read(CHORD_NAMES_KEY, storage);
-  return v === null ? defaultSettings.chordNames : v === 'true';
+  return v === null ? defaultSettings.chordNames : v === 'on';
 }
 
 export function saveChordNames(on: boolean, storage?: Pick<Storage, 'setItem'>): void {
-  write(CHORD_NAMES_KEY, String(on), storage);
+  write(CHORD_NAMES_KEY, on ? 'on' : 'off', storage);
+}
+
+export function loadMetronome(storage?: Pick<Storage, 'getItem'>): boolean {
+  return read(METRONOME_KEY, storage) === 'on';
+}
+
+export function saveMetronome(on: boolean, storage?: Pick<Storage, 'setItem'>): void {
+  write(METRONOME_KEY, on ? 'on' : 'off', storage);
 }
 
 // Storage may be unavailable (private mode); then nothing is remembered.
