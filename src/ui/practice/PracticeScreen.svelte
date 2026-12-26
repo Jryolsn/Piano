@@ -10,12 +10,13 @@
   import { keyRangeFor } from '../../render/keyboard';
   import { createKeepAwake } from '../../platform/keep-awake';
   import { onHidden } from '../../platform/visibility';
-  import type { Song } from '../../song/model';
+  import { handsIn, type Song } from '../../song/model';
   import RollCanvas from './RollCanvas.svelte';
   import ModePicker from './ModePicker.svelte';
   import SettingsPanel from './SettingsPanel.svelte';
   import ProgressBar from './ProgressBar.svelte';
   import type { BackStack } from '../back-stack';
+  import { formatTime } from '../format';
   import Icon from '../Icon.svelte';
   import { startLoop } from './loop';
   import { shortcutFor } from './shortcuts';
@@ -23,7 +24,6 @@
   import {
     defaultSettings,
     engineModeFor,
-    formatTime,
     handsFor,
     loadSongMode,
     playsSound,
@@ -35,6 +35,7 @@
 
   interface Props {
     song: Song;
+    composer?: string;
     /** Shared by all songs, so its samples load once. */
     piano: Piano;
     /** Lets the back button close the settings before it leaves the song. */
@@ -42,7 +43,7 @@
     onExit?: () => void;
   }
 
-  let { song, piano, back, onExit }: Props = $props();
+  let { song, composer, piano, back, onExit }: Props = $props();
 
   let settings = $state<PracticeSettings>({ ...defaultSettings, mode: loadSongMode() });
   let loop = $state<LoopRange | null>(null);
@@ -72,6 +73,8 @@
   // Only the practiced hand is heard.
   const player = $derived(new SongPlayer(song.notes.filter((n) => handsFor(settings.hand).includes(n.hand)), piano));
   const audible = $derived(playsSound(settings.mode));
+
+  $effect(() => saveSongMode(settings.mode));
 
   $effect(() => {
     session.setOptions({
@@ -144,7 +147,6 @@
   function start(mode: SongMode) {
     if (pending) return;
     settings.mode = mode;
-    saveSongMode(mode);
     togglePlay();
   }
 
@@ -349,11 +351,11 @@
 {#snippet problemNote()}
   {#if shownProblem}
     <div class="problem" role="alert">
-      <p class="note">{shownProblem.text}</p>
+      <p>{shownProblem.text}</p>
       <div class="choices">
-        <button class="choice" onclick={() => start(settings.mode)}>Försök igen</button>
+        <button class="button primary" onclick={() => start(settings.mode)}>Försök igen</button>
         {#if shownProblem.source === 'mic'}
-          <button class="choice" onclick={() => start('listen')}>Lyssna i stället</button>
+          <button class="button" onclick={() => start('listen')}>Lyssna i stället</button>
         {/if}
       </div>
     </div>
@@ -362,13 +364,14 @@
 
 {#snippet pendingNote()}
   {#if pending}
-    <p class="hint pending" role="status">{pending === 'mic' ? 'Startar mikrofonen…' : 'Laddar ljud…'}</p>
+    <p class="pending" role="status">{pending === 'mic' ? 'Startar mikrofonen…' : 'Laddar ljud…'}</p>
   {/if}
 {/snippet}
 
 <div class="screen">
   <RollCanvas
     notes={song.notes}
+    label="Noter till {song.title}"
     {frame}
     lookahead={settings.lookahead}
     onKeyDown={keyDown}
@@ -377,7 +380,35 @@
     onScrub={scrub}
   />
 
-  <div class="top">
+  {#if !shown && (atStart || ended)}
+    <div class="cover">
+      <div class="opening">
+        {#if ended}
+          <h1>Klart!</h1>
+          {#if summary && summary.hit + summary.missed > 0 && settings.mode === 'along'}
+            <p class="lead">Du spelade {summary.hit} av {summary.hit + summary.missed} rätt.</p>
+          {/if}
+          <div class="choices">
+            <button class="button primary" onclick={() => start(settings.mode)}>Spela igen</button>
+            {#if onExit}<button class="button" onclick={onExit}>Välj en annan låt</button>{/if}
+          </div>
+        {:else}
+          <div class="heading">
+            <h1>{song.title}</h1>
+            {#if composer}<p class="lead">{composer}</p>{/if}
+          </div>
+          {#if shownProblem}
+            {@render problemNote()}
+          {:else}
+            <ModePicker selected={settings.mode} onPick={start} />
+          {/if}
+          {@render pendingNote()}
+        {/if}
+      </div>
+    </div>
+  {/if}
+
+  <div class="top" class:paused={!shown}>
     <ProgressBar
       {time}
       duration={song.duration}
@@ -389,61 +420,44 @@
     {#if !shown}
       <div class="controls">
         {#if onExit}
-          <button class="round" onclick={onExit} aria-label="Tillbaka"><Icon name="back" /></button>
+          <button class="round-button" onclick={onExit} aria-label="Tillbaka"><Icon name="back" /></button>
         {/if}
         {#if !atStart && !ended}
-          <button class="round go" onclick={togglePlay} aria-label="Spela"><Icon name="play" /></button>
+          <button class="round-button primary" onclick={togglePlay} aria-label="Spela"><Icon name="play" /></button>
         {/if}
-        <span class="time">{formatTime(time)} / {formatTime(song.duration)}</span>
-        <span class="spacer"></span>
-        <button class="round" class:on={panelOpen} onclick={() => (panelOpen ? closeSettings() : openSettings())} aria-label="Inställningar">
-          <Icon name="settings" />
-        </button>
+        <div class="now" class:covered={atStart || ended}>
+          <span class="name">{song.title}</span>
+          <span class="time">{formatTime(time)} / {formatTime(song.duration)}</span>
+        </div>
+        <button class="round-button" onclick={openSettings} aria-label="Inställningar"><Icon name="settings" /></button>
       </div>
     {/if}
   </div>
 
   {#if countIn > 0}<div class="count">{Math.ceil(countIn)}</div>{/if}
 
-  {#if !shown}
-    {#if ended}
-      <div class="center">
-        <p class="title">{summary && summary.hit + summary.missed > 0 && settings.mode === 'along'
-            ? `${summary.hit} av ${summary.hit + summary.missed} rätt`
-            : 'Klart!'}</p>
-        <div class="choices">
-          <button class="choice" onclick={() => start(settings.mode)}>Igen</button>
-          {#if onExit}<button class="choice" onclick={onExit}>Tillbaka</button>{/if}
-        </div>
-      </div>
-    {:else if atStart}
-      <div class="center">
-        <p class="title">{song.title}</p>
-        {@render problemNote()}
-        <ModePicker selected={settings.mode} onPick={start} />
+  {#if !shown && !atStart && !ended}
+    <div class="resume">
+      {@render problemNote()}
+      {#if pending}
         {@render pendingNote()}
-      </div>
-    {:else}
-      <div class="center passive">
-        <p class="title">{song.title}</p>
-        {@render problemNote()}
-        {#if pending}
-          {@render pendingNote()}
-        {:else if !shownProblem}
-          <p class="hint">Tryck på brädet för att fortsätta</p>
-        {/if}
-      </div>
-    {/if}
+      {:else if !shownProblem}
+        <p>Tryck på brädet för att fortsätta</p>
+      {/if}
+    </div>
+  {/if}
 
-    {#if panelOpen}
-      <div class="panel">
-        <SettingsPanel
-          bind:settings
-          looping={!!loop}
-          onToggleLoop={() => (loop = loop ? null : startLoop(time, song.duration))}
-        />
-      </div>
-    {/if}
+  {#if !shown && panelOpen}
+    <button class="backdrop" onclick={() => closeSettings()} aria-label="Stäng inställningar" tabindex="-1"></button>
+    <div class="sheet">
+      <SettingsPanel
+        bind:settings
+        twoHands={handsIn(song).length > 1}
+        looping={!!loop}
+        onToggleLoop={() => (loop = loop ? null : startLoop(time, song.duration))}
+        onClose={() => closeSettings()}
+      />
+    </div>
   {/if}
 </div>
 
@@ -451,99 +465,109 @@
   .screen {
     position: fixed;
     inset: 0;
-    background: #14171d;
+    /* Height of the keyboard, as in `render/roll.ts`. */
+    --keyboard: min(24%, 170px);
+    background: var(--room);
     overflow: hidden;
-    font-family: system-ui, sans-serif;
-    color: #d8d6d1;
     user-select: none;
     -webkit-user-select: none;
   }
   .top {
     position: absolute;
-    top: max(8px, env(safe-area-inset-top));
-    left: max(24px, env(safe-area-inset-left));
-    right: max(24px, env(safe-area-inset-right));
+    top: 0;
+    left: 0;
+    right: 0;
+    padding: env(safe-area-inset-top) max(24px, env(safe-area-inset-right)) 0 max(24px, env(safe-area-inset-left));
+    pointer-events: none;
+  }
+  .top.paused {
+    padding-bottom: 28px;
+    background: linear-gradient(var(--room) 70%, transparent);
   }
   .controls {
     display: flex;
     align-items: center;
-    gap: 10px;
-    margin-top: 6px;
+    gap: 12px;
+    margin-top: 8px;
   }
-  .spacer {
+  .controls button {
+    pointer-events: auto;
+  }
+  .now {
     flex: 1;
-  }
-  .round {
-    flex: none;
+    min-width: 0;
     display: grid;
-    place-items: center;
-    width: 48px;
-    height: 48px;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: rgba(42, 46, 55, 0.9);
-    color: inherit;
-    cursor: pointer;
   }
-  .round.on {
-    background: #3d5f80;
+  /* The cover already shows the title in large type. */
+  .now.covered {
+    visibility: hidden;
   }
-  .round.go {
-    padding-left: 2px;
-    background: #5b9bd5;
-    color: #10131a;
-  }
-  .title {
-    margin: 0;
-    max-width: 90vw;
+  .name {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 17px;
-    color: #c9c7c2;
-    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
-    pointer-events: none;
+    font-weight: 600;
   }
-  .center {
+  .time {
+    font-size: 0.9375rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+  }
+  /* Hides the notes but not the keys, so the first keys to play can be found. */
+  .cover {
     position: absolute;
-    left: 50%;
-    top: 42%;
-    transform: translate(-50%, -50%);
+    inset: 0 0 var(--keyboard);
     display: grid;
-    justify-items: center;
-    gap: 14px;
-    width: min(560px, calc(100vw - 32px));
+    overflow-y: auto;
+    padding: calc(env(safe-area-inset-top) + 100px) 24px 20px;
+    background: rgb(15 32 29 / 0.93);
   }
-  /* Lets taps through to the board, which resumes the song. */
-  .center.passive {
-    pointer-events: none;
+  .opening {
+    display: grid;
+    gap: 24px;
+    width: min(720px, 100%);
+    margin: auto;
+    animation: rise 0.35s ease-out;
+  }
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+  }
+  h1 {
+    margin: 0;
+    font: 500 clamp(1.875rem, 5vw, 3rem) / 1.12 var(--font-title);
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+  .lead {
+    margin: 6px 0 0;
+    font-size: 1.125rem;
+    color: var(--muted);
   }
   .choices {
     display: flex;
     flex-wrap: wrap;
-    justify-content: center;
-    gap: 10px;
-  }
-  .choice {
-    min-height: 48px;
-    padding: 0 20px;
-    border: 1.5px solid rgba(255, 255, 255, 0.12);
-    border-radius: 14px;
-    background: rgba(28, 31, 38, 0.92);
-    color: inherit;
-    font: inherit;
-    font-size: 16px;
-    cursor: pointer;
+    gap: 12px;
   }
   .problem {
     display: grid;
-    justify-items: center;
-    gap: 10px;
+    gap: 14px;
+    padding: 18px 20px;
+    border-radius: var(--radius);
+    background: var(--raised);
     pointer-events: auto;
+  }
+  .problem p {
+    margin: 0;
+    color: var(--danger);
   }
   /* Appears only when the wait is long enough to notice. */
   .pending {
+    margin: 0;
+    color: var(--muted);
     animation: appear 0s 0.3s both;
   }
   @keyframes appear {
@@ -551,42 +575,68 @@
       visibility: hidden;
     }
   }
+  /* Lets taps through to the board, which resumes the song. */
+  .resume {
+    position: absolute;
+    left: 24px;
+    right: 24px;
+    top: calc(env(safe-area-inset-top) + 116px);
+    display: grid;
+    justify-items: center;
+    pointer-events: none;
+  }
+  .resume > p {
+    margin: 0;
+    padding: 12px 22px;
+    border-radius: 24px;
+    background: var(--raised);
+    color: var(--ivory);
+  }
   .count {
     position: absolute;
-    left: 50%;
-    top: 42%;
-    transform: translate(-50%, -50%);
-    font-size: 120px;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    color: rgba(255, 255, 255, 0.85);
-    text-shadow: 0 2px 24px rgba(0, 0, 0, 0.8);
+    inset: 0 0 var(--keyboard);
+    display: grid;
+    place-items: center;
+    font: 500 min(11rem, 40vh) / 1 var(--font-title);
+    text-shadow: 0 0 40px var(--room);
     pointer-events: none;
   }
-  .note {
-    margin: 0;
-    font-size: 14px;
-    color: #c9a27a;
-    text-align: center;
-  }
-  .time {
-    font-variant-numeric: tabular-nums;
-    color: #9c9a95;
-    font-size: 15px;
-  }
-  .hint {
-    margin: 0;
-    font-size: 14px;
-    color: #8d8b86;
-    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
-    pointer-events: none;
-  }
-  .panel {
+  .backdrop {
     position: absolute;
-    top: calc(max(8px, env(safe-area-inset-top)) + 100px);
-    right: max(10px, env(safe-area-inset-right));
-    max-height: calc(100% - 120px);
+    inset: 0;
+    width: 100%;
+    background: rgb(6 12 11 / 0.5);
+  }
+  .sheet {
+    position: absolute;
+    top: 50%;
+    right: max(16px, env(safe-area-inset-right));
+    width: min(400px, calc(100% - 32px));
+    max-height: calc(100% - 32px);
+    transform: translateY(-50%);
     overflow-y: auto;
-    border-radius: 14px;
+    border-radius: 22px;
+    animation: slide 0.22s ease-out;
+  }
+  @keyframes slide {
+    from {
+      opacity: 0;
+      transform: translate(24px, -50%);
+    }
+  }
+  @media (max-height: 520px) and (min-width: 600px) {
+    .sheet {
+      width: min(680px, calc(100% - 32px));
+    }
+    /* Too low for a large title; it moves up beside the buttons. */
+    .heading {
+      display: none;
+    }
+    .now.covered {
+      visibility: visible;
+    }
+    .opening {
+      gap: 16px;
+    }
   }
 </style>

@@ -7,6 +7,8 @@
 
   interface Props {
     notes: readonly Note[];
+    /** Name for screen readers. */
+    label: string;
     /** Called once per animation frame with the elapsed seconds; returns what to draw. */
     frame: (dt: number) => RollFrame;
     onKeyDown?: (midi: number) => void;
@@ -19,7 +21,7 @@
     onScrub?: (phase: 'start' | 'move' | 'end', seconds?: number) => void;
   }
 
-  let { notes, frame, lookahead, onKeyDown, onKeyUp, onTap, onScrub }: Props = $props();
+  let { notes, label, frame, lookahead, onKeyDown, onKeyUp, onTap, onScrub }: Props = $props();
   /** Key held by each active pointer, so multi-touch chords work. */
   const held = new Map<number, number>();
 
@@ -132,7 +134,7 @@
   onpointerup={pointerUp}
   onpointercancel={pointerUp}
   onwheel={wheel}
-></canvas>
+>{label}</canvas>
 
 <style>
   canvas {

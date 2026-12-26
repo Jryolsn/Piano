@@ -17,3 +17,4 @@ Så används filen:
 
 ## Idéer
 
+- 2026-12-26 — Appikon och startbild på Android i samma stil som appen (nu Capacitors standard).
