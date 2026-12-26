@@ -48,7 +48,7 @@ export class PracticeListener {
 
   constructor(
     private readonly detector: Detector,
-    { holdFrames = 2, onsetDb = 6, chordWindowFrames = 20, heardFrames = 3 }: PracticeListenerOptions = {},
+    { holdFrames = 3, onsetDb = 6, chordWindowFrames = 20, heardFrames = 6 }: PracticeListenerOptions = {},
   ) {
     this.holdFrames = holdFrames;
     this.onsetDb = onsetDb;

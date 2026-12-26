@@ -80,7 +80,7 @@ describe('PracticeListener heard notes', () => {
     };
     const l = new PracticeListener(detector);
     l.setCandidates([62, 64]);
-    for (let i = 0; i < 3; i++) l.process(frame(true), 48000, target([]));
+    for (let i = 0; i < 6; i++) l.process(frame(true), 48000, target([]));
     expect(l.heard).toEqual([62]);
     l.reset();
     expect(l.heard).toEqual([]);
@@ -92,8 +92,7 @@ describe('PracticeListener heard notes', () => {
       reset: () => {},
     };
     const l = new PracticeListener(blip);
-    l.process(frame(true), 48000, target([]));
-    l.process(frame(true), 48000, target([]));
+    for (let i = 0; i < 5; i++) l.process(frame(true), 48000, target([]));
     l.process(frame(false), 48000, target([]));
     l.process(frame(true), 48000, target([]));
     expect(l.heard).toEqual([]);
