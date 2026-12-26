@@ -29,6 +29,20 @@ describe('catalogue files', () => {
     expect(handsIn(parsed)).toEqual(['left', 'right']);
     expect(Math.round(parsed.duration)).toBe(song.seconds);
   });
+
+  it.each([
+    // The bass note that opens each of these bars, by bar number.
+    ['fur-elise', { 2: 45, 3: 40, 8: 45, 10: 48, 11: 43, 17: 45 }],
+    ['waltz-b-minor', { 1: 47, 3: 46, 4: 47 }],
+    ['turkish-march', { 1: 57, 3: 57 }],
+  ] as const)('%s has its bars where the bass falls', (id, bass) => {
+    const { barStarts, title } = CATALOG.find((s) => s.id === id)!;
+    const { notes, beats } = songFromMidi(new Uint8Array(readFileSync(file(id))), title, barStarts);
+    for (const [bar, midi] of Object.entries(bass)) {
+      const start = beats!.find((b) => b.bar === Number(bar))!.time;
+      expect(notes.find((n) => Math.abs(n.time - start) < 0.01)?.midi, `bar ${bar}`).toBe(midi);
+    }
+  });
 });
 
 describe('searchCatalog', () => {

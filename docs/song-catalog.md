@@ -7,6 +7,9 @@ typesetter chose for the file.
 To add a song: use only public-domain or CC BY files, save the MIDI file as `public/songs/<id>.mid`, add it to
 `src/song/catalog-songs.ts` (the tests check the file and its length) and add a row here.
 
+MIDI files don't say when a piece opens with a pickup. If the bar lines are off, set `barStarts`: look for `\partial`
+(the pickup) in the LilyPond source, and for bars that are shortened later in the piece, such as at a repeat.
+
 | File | Title | Source | Licence |
 |---|---|---|---|
 | `minuet-a-minor` | Menuett i a-moll | https://www.mutopiaproject.org/ftp/BachJS/BWVAnh120/BWV-120/ | Public domain |

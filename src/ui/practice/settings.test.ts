@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   engineModeFor,
   handsFor,
+  loadMetronome,
   loadSongMode,
   playsSound,
+  saveMetronome,
   saveSongMode,
 } from './settings';
 
@@ -40,6 +42,18 @@ describe('song mode storage', () => {
       },
     };
     expect(loadSongMode(broken)).toBe('wait');
+  });
+});
+
+describe('metronome storage', () => {
+  it('is off until it is switched on, and then remembered', () => {
+    const data = new Map<string, string>();
+    const storage = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
+    expect(loadMetronome(storage)).toBe(false);
+    saveMetronome(true, storage);
+    expect(loadMetronome(storage)).toBe(true);
+    saveMetronome(false, storage);
+    expect(loadMetronome(storage)).toBe(false);
   });
 });
 

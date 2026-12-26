@@ -4,6 +4,7 @@
     | 'play'
     | 'settings'
     | 'loop'
+    | 'metronome'
     | 'edit'
     | 'delete'
     | 'close'
@@ -69,6 +70,8 @@
       <path d="M4 11V9.5A3 3 0 0 1 7 6.5h13.5" />
       <path d="M7 21l-3.5-3.5L7 14" />
       <path d="M20 13v1.5a3 3 0 0 1-3 3H3.5" />
+    {:else if name === 'metronome'}
+      <path d="M9.5 3.5h5l4 17h-13zM6.7 15.5h10.6M12 15.5l6.5-9" />
     {:else if name === 'edit'}
       <path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z" />
       <path d="M14.5 6.5l3 3" />

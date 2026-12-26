@@ -1,23 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { ARRANGEMENTS, arrangementToSong } from './builtin';
-import { tokenBeats } from './notation';
-
-function barLengths(text: string): number[] {
-  return text.split('|').map((bar) =>
-    bar
-      .trim()
-      .split(/\s+/)
-      .filter(Boolean)
-      .reduce((sum, t) => sum + tokenBeats(t), 0),
-  );
-}
+import { barBeats } from './notation';
 
 describe.each(ARRANGEMENTS)('$title', (a) => {
   const hands = a.left ? [a.right, a.left] : [a.right];
 
   it('has full bars apart from pickup and last bar', () => {
     for (const hand of hands) {
-      const bars = barLengths(hand);
+      const bars = barBeats(hand);
       for (const len of bars.slice(1, -1)) expect(len).toBe(a.beatsPerBar);
       expect(bars[0]).toBeLessThanOrEqual(a.beatsPerBar);
     }
@@ -25,9 +15,17 @@ describe.each(ARRANGEMENTS)('$title', (a) => {
 
   it('has hands of equal bar count and pickup', () => {
     if (!a.left) return;
-    const [r, l] = [barLengths(a.right), barLengths(a.left)];
+    const [r, l] = [barBeats(a.right), barBeats(a.left)];
     expect(l.length).toBe(r.length);
     expect(l[0]).toBe(r[0]);
+  });
+
+  it('starts a bar at every bar line in the notation', () => {
+    const { beats = [] } = arrangementToSong(a);
+    const lengths = barBeats(a.right);
+    const pickup = lengths[0]! < a.beatsPerBar ? 1 : 0;
+    expect(beats.filter((b) => b.bar)).toHaveLength(lengths.length - pickup);
+    expect(beats[0]?.time).toBeCloseTo(0);
   });
 
   it('builds a sorted song within the piano range', () => {

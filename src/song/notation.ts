@@ -20,6 +20,17 @@ export function tokenBeats(token: string): number {
   return n;
 }
 
+/** Length in beats of each bar in the notation. */
+export function barBeats(text: string): number[] {
+  return text.split('|').map((bar) =>
+    bar
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .reduce((sum, t) => sum + tokenBeats(t), 0),
+  );
+}
+
 /**
  * Parses a compact single-hand notation into notes.
  * Tokens are separated by spaces: `pitch[:beats]`, chords as `C4+E4+G4`, rests as `r`.

@@ -58,6 +58,30 @@ describe('songFromMidi', () => {
     expect(song.duration).toBe(3);
   });
 
+  it('reads bars from the time signature, across tempo changes', () => {
+    const m = new Midi();
+    m.header.timeSignatures.push({ ticks: 0, timeSignature: [3, 4] });
+    m.header.tempos.push({ bpm: 120, ticks: 0 }, { bpm: 60, ticks: 3 * m.header.ppq });
+    m.header.update();
+    track(m, '', [60, 62, 64, 65, 67]);
+    expect(songFromMidi(bytes(m), 'x').beats).toEqual([
+      { time: 0, bar: 1 },
+      { time: 0.5 },
+      { time: 1 },
+      { time: 1.5, bar: 2 },
+      { time: 2.5 },
+    ]);
+  });
+
+  it('counts in four when only the tempo is given, and has no beats without either', () => {
+    const m = new Midi();
+    track(m, '', [60, 62, 64, 65, 67]);
+    expect(songFromMidi(bytes(m), 'x').beats).toEqual([]);
+    m.header.tempos.push({ bpm: 120, ticks: 0 });
+    m.header.update();
+    expect(songFromMidi(bytes(m), 'x').beats?.filter((b) => b.bar).map((b) => b.time)).toEqual([0, 2]);
+  });
+
   it('rejects invalid or empty files', () => {
     expect(() => songFromMidi(new Uint8Array([1, 2, 3]), 'x')).toThrow(MidiImportError);
     expect(() => songFromMidi(bytes(new Midi()), 'x')).toThrow(MidiImportError);

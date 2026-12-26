@@ -9,6 +9,11 @@ export interface CatalogSong {
   /** 1 (easiest) to 3 (hardest). */
   level: 1 | 2 | 3;
   seconds: number;
+  /**
+   * Where bars start, in quarter notes, when they don't simply follow from the start of the file:
+   * after a pickup and after shortened bars. Empty for a piece without steady bars.
+   */
+  barStarts?: readonly number[];
   /** Set when the file must be credited. */
   license?: { credit: string; name: string; url: string };
 }
@@ -33,8 +38,8 @@ export async function addCatalogSong(
 ): Promise<LibraryEntry> {
   const response = await fetch(`${baseUrl}${song.id}.mid`);
   if (!response.ok) throw new Error(`Could not load ${song.id}: ${response.status}`);
-  const { title, composer } = song;
-  return saveMidi(storage, await response.arrayBuffer(), { id: catalogEntryId(song), title, composer });
+  const { title, composer, barStarts } = song;
+  return saveMidi(storage, await response.arrayBuffer(), { id: catalogEntryId(song), title, composer, barStarts });
 }
 
 function normalize(text: string): string {

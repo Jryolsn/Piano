@@ -1,5 +1,5 @@
 import type { LoopRange, StepResult } from '../engine/practice';
-import type { Hand, Note } from '../song/model';
+import type { Beat, Hand, Note } from '../song/model';
 import { isBlack, keyRangeFor, layoutKeys, noteName, type KeyRange, type KeyRect } from './keyboard';
 import { Sparks } from './sparks';
 import { theme } from './theme';
@@ -48,6 +48,8 @@ const MAX_PLAY_STEP = 0.2;
 export class RollRenderer {
   private readonly ctx: CanvasRenderingContext2D;
   private notes: readonly Note[] = [];
+  /** Times at which a bar starts. */
+  private bars: number[] = [];
   private maxDuration = 0;
   private range: KeyRange = keyRangeFor([]);
   private keys: KeyRect[] = [];
@@ -70,8 +72,9 @@ export class RollRenderer {
     this.relayout();
   }
 
-  setSong(notes: readonly Note[]): void {
+  setSong(notes: readonly Note[], beats: readonly Beat[] = []): void {
     this.notes = notes;
+    this.bars = beats.filter((b) => b.bar !== undefined).map((b) => b.time);
     this.maxDuration = notes.reduce((m, n) => Math.max(m, n.duration), 0);
     this.range = keyRangeFor(notes);
     this.relayout();
@@ -97,6 +100,7 @@ export class RollRenderer {
     ctx.fillStyle = theme.background;
     ctx.fillRect(0, 0, w, h);
     this.drawLanes(hitY);
+    this.drawBarLines(frame, hitY);
     const { sounding, lit, glowing } = this.drawNotes(frame, hitY);
     ctx.fillStyle = this.fills.fade;
     ctx.fillRect(0, 0, w, FADE_PX);
@@ -159,6 +163,17 @@ export class RollRenderer {
         ctx.fillStyle = theme.octaveLine;
         ctx.fillRect(Math.round(k.x), 0, 1, hitY);
       }
+    }
+  }
+
+  /** A thin line where each bar starts, behind the notes. */
+  private drawBarLines({ time, lookahead }: RollFrame, hitY: number): void {
+    const { ctx } = this;
+    ctx.fillStyle = theme.barLine;
+    for (const bar of this.bars) {
+      if (bar <= time) continue;
+      if (bar >= time + lookahead) break;
+      ctx.fillRect(0, Math.round(timeToY(bar, time, lookahead, hitY)), this.cssWidth, 1);
     }
   }
 
