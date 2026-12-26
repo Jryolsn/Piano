@@ -8,6 +8,8 @@
     settings: PracticeSettings;
     /** The song has notes for both hands, so one can be chosen. */
     twoHands: boolean;
+    /** The left hand plays chords that can be named. */
+    hasChords: boolean;
     /** The song's beats, which the metronome follows. */
     beats: readonly Beat[] | undefined;
     looping: boolean;
@@ -15,7 +17,7 @@
     onClose: () => void;
   }
 
-  let { settings = $bindable(), twoHands, beats, looping, onToggleLoop, onClose }: Props = $props();
+  let { settings = $bindable(), twoHands, hasChords, beats, looping, onToggleLoop, onClose }: Props = $props();
 
   const hasBeats = $derived(!!beats?.length);
 
@@ -93,6 +95,18 @@
     />
   </label>
 
+  {#if hasChords}
+    <button
+      class="toggle"
+      role="switch"
+      aria-checked={settings.chordNames}
+      onclick={() => (settings.chordNames = !settings.chordNames)}
+    >
+      <Icon name="chord" />
+      <span class="toggle-text">Visa ackordnamn</span>
+      <span class="switch"></span>
+    </button>
+  {/if}
   <button
     class="toggle"
     role="switch"
@@ -268,7 +282,19 @@
   @media (max-height: 520px) and (min-width: 600px) {
     .panel {
       grid-template-columns: 1fr 1fr;
-      gap: 14px 28px;
+      gap: 6px 28px;
+      padding-block: 8px;
+    }
+    legend,
+    .name {
+      margin-bottom: 4px;
+    }
+    .segmented .hand {
+      gap: 2px;
+      min-height: 48px;
+    }
+    .toggle {
+      min-height: 48px;
     }
   }
 </style>

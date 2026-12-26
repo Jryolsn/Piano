@@ -20,13 +20,22 @@ export interface PracticeSettings {
   hand: HandChoice;
   /** Seconds of music visible ahead. */
   lookahead: number;
+  /** Show the name of the chord the left hand plays. */
+  chordNames: boolean;
   /** Click on every beat. */
   metronome: boolean;
 }
 
 export const LOOKAHEAD_RANGE = { min: 1, max: 10, step: 0.5 } as const;
 
-export const defaultSettings: PracticeSettings = { mode: 'wait', tempo: 1, hand: 'both', lookahead: 4, metronome: false };
+export const defaultSettings: PracticeSettings = {
+  mode: 'wait',
+  tempo: 1,
+  hand: 'both',
+  lookahead: 4,
+  chordNames: true,
+  metronome: false,
+};
 
 export function handsFor(choice: HandChoice): Hand[] {
   return choice === 'both' ? ['left', 'right'] : [choice];
@@ -51,6 +60,7 @@ export function hasBeat(mode: SongMode): boolean {
 }
 
 const MODE_KEY = 'pianoapp.mode';
+const CHORD_NAMES_KEY = 'pianoapp.chordNames';
 const METRONOME_KEY = 'pianoapp.metronome';
 
 /** Last chosen mode, so it is preselected next time. */
@@ -61,6 +71,15 @@ export function loadSongMode(storage?: Pick<Storage, 'getItem'>): SongMode {
 
 export function saveSongMode(mode: SongMode, storage?: Pick<Storage, 'setItem'>): void {
   write(MODE_KEY, mode, storage);
+}
+
+export function loadChordNames(storage?: Pick<Storage, 'getItem'>): boolean {
+  const v = read(CHORD_NAMES_KEY, storage);
+  return v === null ? defaultSettings.chordNames : v === 'on';
+}
+
+export function saveChordNames(on: boolean, storage?: Pick<Storage, 'setItem'>): void {
+  write(CHORD_NAMES_KEY, on ? 'on' : 'off', storage);
 }
 
 export function loadMetronome(storage?: Pick<Storage, 'getItem'>): boolean {

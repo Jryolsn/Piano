@@ -42,7 +42,7 @@ Android build).
 ```
 src/
   audio/     microphone, FFT, FftVerifier (expected-note detection), practice listener, piano sound, metronome
-  song/      Song model, MIDI import, beats and bars, built-in songs (text notation), song catalogue, library + IndexedDB storage
+  song/      Song model, MIDI import, beats and bars, built-in songs (text notation), chord names, song catalogue, library + IndexedDB storage
   engine/    practice session: wait/tempo, seek, loop, hands. Pure logic, no audio/DOM, tested
   render/    canvas note roll, keyboard layout, timeline, sparks, song preview, theme (hand and board colours)
   ui/        Svelte screens: library/, practice/; app.css has fonts, colours and shared buttons
