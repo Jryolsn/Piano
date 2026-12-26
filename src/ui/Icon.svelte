@@ -5,12 +5,20 @@
     | 'settings'
     | 'loop'
     | 'edit'
+    | 'delete'
+    | 'close'
+    | 'add'
+    | 'listen'
+    | 'along'
+    | 'wait'
     | 'hand-left'
     | 'hand-right'
     | 'hand-both';
 </script>
 
 <script lang="ts">
+  import { theme } from '../render/theme';
+
   interface Props {
     name: IconName;
     size?: number;
@@ -21,19 +29,19 @@
 </script>
 
 {#if hand}
-  <!-- A small keyboard; the left half is orange and the right half blue, like the notes on the board. -->
+  <!-- A small keyboard; each half has the colour of that hand's notes on the board. -->
   <svg width={size * 1.4} height={size * 0.9} viewBox="0 0 28 18" aria-hidden="true">
     <path
       d="M4 1h10v16H4a3 3 0 0 1-3-3V4a3 3 0 0 1 3-3z"
-      fill="#e0a458"
+      fill={theme.hand.left.note}
       opacity={hand === 'right' ? 0.25 : 1}
     />
     <path
       d="M14 1h10a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H14z"
-      fill="#5b9bd5"
+      fill={theme.hand.right.note}
       opacity={hand === 'left' ? 0.25 : 1}
     />
-    <path d="M7.5 1v16M20.5 1v16M14 1v16" stroke="#14171d" stroke-width="1.5" />
+    <path d="M7.5 1v16M20.5 1v16M14 1v16" stroke={theme.background} stroke-width="1.5" />
   </svg>
 {:else}
   <svg
@@ -42,7 +50,7 @@
     viewBox="0 0 24 24"
     fill="none"
     stroke="currentColor"
-    stroke-width="2"
+    stroke-width="1.8"
     stroke-linecap="round"
     stroke-linejoin="round"
     aria-hidden="true"
@@ -63,6 +71,21 @@
     {:else if name === 'edit'}
       <path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z" />
       <path d="M14.5 6.5l3 3" />
+    {:else if name === 'delete'}
+      <path d="M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7M10.5 11v5M13.5 11v5" />
+    {:else if name === 'close'}
+      <path d="M6 6l12 12M18 6L6 18" />
+    {:else if name === 'add'}
+      <path d="M12 5v14M5 12h14" />
+    {:else if name === 'listen'}
+      <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" />
+      <path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" />
+    {:else if name === 'along'}
+      <path d="M9 17.5V6l9-2v11.5" />
+      <circle cx="6.5" cy="17.5" r="2.5" />
+      <circle cx="15.5" cy="15.5" r="2.5" />
+    {:else if name === 'wait'}
+      <path d="M6.5 3.5h11M6.5 20.5h11M8 3.5c0 5 8 6 8 11v6M16 3.5c0 5-8 6-8 11v6" />
     {/if}
   </svg>
 {/if}

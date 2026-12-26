@@ -44,8 +44,8 @@ src/
   audio/     microphone, FFT, FftVerifier (expected-note detection), practice listener
   song/      Song model, MIDI import, built-in songs (text notation), library + IndexedDB storage
   engine/    practice session: wait/tempo, seek, loop, hands. Pure logic, no audio/DOM, tested
-  render/    canvas note roll, keyboard layout, timeline, theme
-  ui/        Svelte screens: library/, practice/
+  render/    canvas note roll, keyboard layout, timeline, song preview, theme (hand and board colours)
+  ui/        Svelte screens: library/, practice/; app.css has fonts, colours and shared buttons
   platform/  Capacitor-specific code
 spikes/      temporary experiments, one folder each; removed once their decision is made
 test/        detection tests that replay real-piano recordings (test/fixtures/mic)

@@ -3,6 +3,9 @@
 Free, open-source piano learning app. Listens to a real piano through the microphone and guides you
 through songs with a falling-note view. Android first, iOS later.
 
+![Song library](docs/screenshots/library.png)
+![Playing a song](docs/screenshots/play.png)
+
 Early development. See `PLAN.md` for goals, phases and status.
 
 ## Development

@@ -30,11 +30,6 @@ export function handsFor(choice: HandChoice): Hand[] {
   return choice === 'both' ? ['left', 'right'] : [choice];
 }
 
-export function formatTime(seconds: number): string {
-  const s = Math.max(0, Math.floor(seconds));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-}
-
 export function engineModeFor(mode: SongMode): Pick<PracticeOptions, 'mode' | 'listening'> {
   return { mode: mode === 'wait' ? 'wait' : 'flow', listening: mode !== 'listen' };
 }

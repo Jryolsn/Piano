@@ -26,11 +26,16 @@ export interface RollFrame {
 }
 
 /** Share of the canvas height used by the keyboard. */
-const KEYBOARD_RATIO = 0.16;
-const MAX_KEYBOARD_PX = 160;
+const KEYBOARD_RATIO = 0.24;
+const MAX_KEYBOARD_PX = 170;
 const BLACK_KEY_RATIO = 0.62;
-const NOTE_RADIUS = 4;
-const NOTE_GAP = 1;
+const NOTE_RADIUS = 7;
+const NOTE_GAP = 2;
+const KEY_GAP = 0.75;
+const KEY_RADIUS = 5;
+const FELT_PX = 5;
+/** Notes fade in over this distance from the top edge. */
+const FADE_PX = 72;
 const GLOW_BLUR = 18;
 const MARKER_SIZE = 8;
 
@@ -42,6 +47,7 @@ export class RollRenderer {
   private range: KeyRange = keyRangeFor([]);
   private keys: KeyRect[] = [];
   private keyByMidi = new Map<number, KeyRect>();
+  private fills!: { white: CanvasGradient; black: CanvasGradient; fade: CanvasGradient };
   private cssWidth = 0;
   private cssHeight = 0;
 
@@ -49,6 +55,7 @@ export class RollRenderer {
     const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) throw new Error('Canvas 2D is not supported');
     this.ctx = ctx;
+    this.relayout();
   }
 
   setSong(notes: readonly Note[]): void {
@@ -78,6 +85,8 @@ export class RollRenderer {
     ctx.fillRect(0, 0, w, h);
     this.drawLanes(hitY);
     const { sounding, lit } = this.drawNotes(frame, hitY);
+    ctx.fillStyle = this.fills.fade;
+    ctx.fillRect(0, 0, w, FADE_PX);
     if (frame.loop) this.drawLoop(frame, frame.loop, hitY);
     this.drawKeyboard(frame, hitY, keyboardHeight, sounding, lit);
   }
@@ -108,14 +117,32 @@ export class RollRenderer {
   private relayout(): void {
     this.keys = layoutKeys(this.range, this.cssWidth);
     this.keyByMidi = new Map(this.keys.map((k) => [k.midi, k]));
+    const top = this.hitLineY();
+    const height = this.keyboardHeight();
+    this.fills = {
+      white: this.shade(top, top + height, theme.whiteKey),
+      black: this.shade(top, top + height * BLACK_KEY_RATIO, theme.blackKey),
+      fade: this.shade(0, FADE_PX, [theme.background, `${theme.background}00`]),
+    };
+  }
+
+  private shade(top: number, bottom: number, [from, to]: readonly [string, string]): CanvasGradient {
+    const gradient = this.ctx.createLinearGradient(0, top, 0, bottom);
+    gradient.addColorStop(0, from);
+    gradient.addColorStop(1, to);
+    return gradient;
   }
 
   private drawLanes(hitY: number): void {
     const { ctx } = this;
     for (const k of this.keys) {
-      if (k.black) continue;
-      ctx.fillStyle = k.midi % 12 === 0 ? theme.octaveLine : theme.laneLine;
-      ctx.fillRect(Math.round(k.x), 0, 1, hitY);
+      if (k.black) {
+        ctx.fillStyle = theme.blackLane;
+        ctx.fillRect(k.x, 0, k.width, hitY);
+      } else if (k.midi % 12 === 0) {
+        ctx.fillStyle = theme.octaveLine;
+        ctx.fillRect(Math.round(k.x), 0, 1, hitY);
+      }
     }
   }
 
@@ -148,7 +175,7 @@ export class RollRenderer {
         const top = Math.max(0, timeToY(end, time, lookahead, hitY));
         const colors = theme.hand[n.hand];
         ctx.globalAlpha = !practiced ? theme.otherHandAlpha : result === 'missed' ? theme.missedAlpha : 1;
-        ctx.fillStyle = result === 'hit' ? theme.hit : active ? colors.active : colors.note;
+        ctx.fillStyle = result === 'hit' ? theme.hit : active ? colors.active : pass ? colors.sharp : colors.note;
         if (glowing) {
           ctx.shadowColor = theme.glow;
           ctx.shadowBlur = GLOW_BLUR;
@@ -158,8 +185,6 @@ export class RollRenderer {
       }
     }
     ctx.globalAlpha = 1;
-    ctx.fillStyle = theme.hitLine;
-    ctx.fillRect(0, hitY - 1, this.cssWidth, 2);
     return { sounding, lit };
   }
 
@@ -171,7 +196,7 @@ export class RollRenderer {
     ctx.fillStyle = theme.loop;
     ctx.lineWidth = 2;
     ctx.setLineDash([10, 6]);
-    ctx.font = '600 12px system-ui, sans-serif';
+    ctx.font = `600 13px ${theme.font}`;
     ctx.textBaseline = 'bottom';
     for (const [t, label, align] of [[loop.from, 'Start', 'left'], [loop.to, 'Stopp', 'right']] as const) {
       const y = timeToY(t, frame.time, frame.lookahead, hitY);
@@ -197,53 +222,60 @@ export class RollRenderer {
     const hit = new Set(frame.hit ?? []);
     const blackHeight = height * BLACK_KEY_RATIO;
 
+    ctx.fillStyle = theme.keyBed;
+    ctx.fillRect(0, top, this.cssWidth, height);
+
     for (const k of this.keys) {
-      const keyHeight = k.black ? blackHeight : height;
-      ctx.fillStyle = k.black ? theme.blackKey : theme.whiteKey;
-      ctx.fillRect(k.x, top, k.width, keyHeight);
+      const keyHeight = k.black ? blackHeight : height - 2;
+      const paint = (fill: string | CanvasGradient) => {
+        ctx.fillStyle = fill;
+        ctx.beginPath();
+        ctx.roundRect(k.x + KEY_GAP, top, k.width - KEY_GAP * 2, keyHeight, [0, 0, KEY_RADIUS, KEY_RADIUS]);
+        ctx.fill();
+      };
+      paint(k.black ? this.fills.black : this.fills.white);
 
       const hand = sounding.get(k.midi) ?? hint.get(k.midi);
-      if (hand) {
-        ctx.globalAlpha = sounding.has(k.midi) ? 1 : theme.hintAlpha;
-        ctx.fillStyle = theme.hand[hand].note;
-        ctx.fillRect(k.x, top, k.width, keyHeight);
-        ctx.globalAlpha = 1;
-      }
-      if (hit.has(k.midi) || lit.has(k.midi)) {
-        ctx.fillStyle = theme.hit;
+      const right = hit.has(k.midi) || lit.has(k.midi);
+      if (right) {
         ctx.shadowColor = theme.glow;
         ctx.shadowBlur = lit.has(k.midi) ? GLOW_BLUR : 0;
-        ctx.fillRect(k.x, top, k.width, keyHeight);
-        ctx.shadowBlur = 0;
+        paint(theme.hit);
+      } else if (expected.has(k.midi)) {
+        const colors = theme.hand[hand ?? 'right'];
+        ctx.shadowColor = colors.note;
+        ctx.shadowBlur = GLOW_BLUR;
+        paint(colors.note);
+      } else if (hand) {
+        ctx.globalAlpha = sounding.has(k.midi) ? 1 : theme.hintAlpha;
+        paint(theme.hand[hand].note);
+        ctx.globalAlpha = 1;
       }
+      ctx.shadowBlur = 0;
+
       if (pressed.has(k.midi)) {
-        const right = lit.has(k.midi) || hit.has(k.midi) || expected.has(k.midi);
-        ctx.fillStyle = frame.judged && !right ? theme.wrong : theme.pressed;
+        const wrong = frame.judged && !right && !expected.has(k.midi);
+        ctx.fillStyle = wrong ? theme.wrong : k.black && !right && !hand ? theme.pressedOnBlack : theme.pressed;
         const w = Math.min(k.width * 0.55, 18);
-        roundRect(ctx, k.x + (k.width - w) / 2, top + keyHeight - MARKER_SIZE - 8, w, MARKER_SIZE, MARKER_SIZE / 2);
+        const labelSpace = k.black ? 8 : 24;
+        roundRect(ctx, k.x + (k.width - w) / 2, top + keyHeight - MARKER_SIZE - labelSpace, w, MARKER_SIZE, MARKER_SIZE / 2);
       }
-      if (expected.has(k.midi)) {
-        ctx.strokeStyle = theme.hand[hand ?? 'right'].active;
-        ctx.lineWidth = 3;
-        ctx.strokeRect(k.x + 1.5, top + 1.5, k.width - 3, keyHeight - 3);
-      }
-      if (!k.black) {
-        ctx.fillStyle = theme.keyBorder;
-        ctx.fillRect(Math.round(k.x), top, 1, height);
-        if (k.midi % 12 === 0) this.drawLabel(k, top + height);
-      }
+      if (k.midi % 12 === 0) this.drawLabel(k, top + keyHeight);
     }
+
+    ctx.fillStyle = theme.felt;
+    ctx.fillRect(0, top, this.cssWidth, FELT_PX);
   }
 
   /** Octave name on C keys (C4 = middle C) to help beginners find their place. */
   private drawLabel(k: KeyRect, bottom: number): void {
     const { ctx } = this;
-    const size = Math.max(9, Math.min(13, k.width * 0.45));
+    const size = Math.max(9, Math.min(14, k.width * 0.45));
     ctx.fillStyle = theme.keyLabel;
-    ctx.font = `${size}px system-ui, sans-serif`;
+    ctx.font = `600 ${size}px ${theme.font}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
-    ctx.fillText(`C${k.midi / 12 - 1}`, k.x + k.width / 2, bottom - 4);
+    ctx.fillText(`C${k.midi / 12 - 1}`, k.x + k.width / 2, bottom - 5);
   }
 }
 

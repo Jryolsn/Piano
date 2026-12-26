@@ -47,5 +47,9 @@ licensed CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/). Taken from th
 repository (https://github.com/Tonejs/audio), converted to short mono MP3 files, every third note
 kept. Changes: shortened, faded out, re-encoded.
 
+**Fonts** (`public/fonts/`): Besley (Copyright 2020 The Besley Project Authors) and Figtree (Copyright
+2022 The Figtree Project Authors), both under the SIL Open Font License 1.1. Latin subsets from
+Fontsource, unmodified. The licence texts are next to the font files and ship with the app.
+
 Built-in songs (`src/song/builtin.ts`) are public-domain melodies (traditional, Beethoven, Petzold,
 Pierpont) in the project's own simple arrangements, under the project's MIT license.

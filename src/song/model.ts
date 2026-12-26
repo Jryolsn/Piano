@@ -15,3 +15,8 @@ export interface Song {
   notes: Note[];
   duration: number;
 }
+
+/** The hands that have something to play in the song. */
+export function handsIn(song: Song): Hand[] {
+  return (['left', 'right'] as const).filter((hand) => song.notes.some((n) => n.hand === hand));
+}

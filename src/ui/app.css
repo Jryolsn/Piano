@@ -1,0 +1,102 @@
+@font-face {
+  font-family: 'Figtree';
+  src: url('/fonts/figtree.woff2') format('woff2');
+  font-weight: 300 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Besley';
+  src: url('/fonts/besley.woff2') format('woff2');
+  font-weight: 400 900;
+  font-display: swap;
+}
+
+/* Colours of the hands and the board are in `render/theme.ts`. */
+:root {
+  --room: #0f201d;
+  --raised: #18302b;
+  --raised-high: #234039;
+  --ivory: #f4eee0;
+  --ink: #14211e;
+  --muted: #a9bab1;
+  --line: rgb(244 238 224 / 0.14);
+  --danger: #ff9c8c;
+  --radius: 16px;
+  --font-title: 'Besley', Georgia, serif;
+  --font-text: 'Figtree', system-ui, sans-serif;
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  background: var(--room);
+  color: var(--ivory);
+  font-family: var(--font-text);
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+button {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+:focus-visible {
+  outline: 2px solid var(--ivory);
+  outline-offset: 3px;
+}
+
+/* Shared buttons */
+.button {
+  min-height: 52px;
+  padding: 0 26px;
+  border-radius: 26px;
+  background: var(--raised-high);
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+.button.primary {
+  background: var(--ivory);
+  color: var(--ink);
+}
+.round-button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--raised-high);
+}
+.round-button.primary {
+  background: var(--ivory);
+  color: var(--ink);
+}
+.round-button.quiet {
+  background: none;
+  color: var(--muted);
+}
+@media (hover: hover) {
+  .button:hover,
+  .round-button:hover {
+    filter: brightness(1.12);
+  }
+  .round-button.quiet:hover {
+    color: var(--ivory);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0s !important;
+    transition-duration: 0s !important;
+  }
+}
