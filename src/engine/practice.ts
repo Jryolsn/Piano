@@ -39,6 +39,12 @@ export const MIN_TEMPO = 0.25;
 export const MAX_TEMPO = 1.5;
 /** How long before its onset (wall-clock seconds) a step may already be played. */
 export const EARLY_WINDOW = 0.2;
+/** The same in wait mode, where nobody keeps the beat. Fast notes get less, see `waitEarlyWindow`. */
+export const WAIT_EARLY_WINDOW = 0.5;
+/** Largest part of the gap to the previous step that the wait mode window may take up. */
+const MAX_GAP_SHARE = 2 / 3;
+/** Wall-clock seconds after a strike during which the detector may still take it for a new one. */
+const FRESH_STRIKE = 0.6;
 /** How long after its onset (wall-clock seconds) a step still counts in flow mode. */
 export const LATE_WINDOW = 0.25;
 
@@ -171,7 +177,8 @@ export class PracticeSession {
   openSteps(): OpenStep[] {
     if (!this.isPlaying) return [];
     const { mode, tempo, loop } = this.opts;
-    const until = this.t + (EARLY_WINDOW - this.leadIn) * tempo;
+    const early = mode === 'wait' ? this.waitEarlyWindow(this.current) : EARLY_WINDOW;
+    const until = this.t + (early - this.leadIn) * tempo;
     const open: OpenStep[] = [];
     for (let i = this.current; i < this.steps.length; i++) {
       const { time, midi } = this.steps[i]!;
@@ -223,6 +230,24 @@ export class PracticeSession {
       else if (r === 'missed') missed++;
     }
     return { hit, missed };
+  }
+
+  /**
+   * How early (wall-clock seconds) a step may be played in wait mode. Shorter among fast notes, and
+   * when a note returns after another one (C D C), so its first strike does not count twice.
+   */
+  private waitEarlyWindow(index: number): number {
+    const step = this.steps[index];
+    const previous = this.steps[index - 1];
+    if (!step || !previous) return WAIT_EARLY_WINDOW;
+    const since = (s: Step) => (step.time - s.time) / this.opts.tempo;
+    let window = Math.min(WAIT_EARLY_WINDOW, since(previous) * MAX_GAP_SHARE);
+    for (let i = index - 2; i >= 0 && since(this.steps[i]!) < WAIT_EARLY_WINDOW + FRESH_STRIKE; i--) {
+      if (!this.steps[i]!.midi.some((m) => step.midi.includes(m))) continue;
+      window = Math.min(window, since(this.steps[i]!) - FRESH_STRIKE);
+      break;
+    }
+    return Math.max(EARLY_WINDOW, window);
   }
 
   /** Moves past the steps before `time`; those not played count as missed while listening. */

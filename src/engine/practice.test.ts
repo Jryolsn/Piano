@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Note, Song } from '../song/model';
-import { MAX_TEMPO, MIN_TEMPO, PracticeSession } from './practice';
+import { MAX_TEMPO, MIN_TEMPO, PracticeSession, type PracticeOptions } from './practice';
 import { buildSteps } from './steps';
 
 const note = (midi: number, time: number, hand: Note['hand'] = 'right'): Note => ({ midi, time, duration: 0.5, hand });
@@ -114,10 +114,42 @@ describe('PracticeSession wait mode', () => {
   it('scales the early window with tempo', () => {
     const s = new PracticeSession(song, { tempo: 0.5 });
     s.play();
-    s.seek(0.85);
+    s.seek(0.7);
     expect(s.expected()).toEqual([]);
-    s.seek(0.95);
+    s.seek(0.8);
     expect(s.expected()).toEqual([48, 60]);
+  });
+
+  /** How long before the last of `notes` its step opens, in wall-clock seconds. */
+  function opensBefore(notes: Note[], options: Partial<PracticeOptions> = {}): number {
+    const s = new PracticeSession({ title: 'early', notes, duration: 10 }, options);
+    const { time, midi } = notes.at(-1)!;
+    s.play();
+    while (s.time < time) {
+      if (s.expected().includes(midi) && notes.at(-2)!.time < s.time) break;
+      if (s.waiting) s.reportMatch();
+      s.tick(0.01);
+    }
+    return (time - s.time) / s.options.tempo;
+  }
+
+  it.each([
+    ['a slow note', [note(60, 1), note(62, 2)], 0.5],
+    ['a note close to the previous one', [note(60, 1), note(62, 1.6)], 0.4],
+    ['a fast note', [note(60, 1), note(62, 1.25)], 0.2],
+    ['a repeated note', [note(60, 1), note(60, 2)], 0.5],
+    ['a note that returns quickly', [note(60, 1), note(62, 1.25), note(60, 2)], 0.4],
+    ['a note that returns slowly', [note(60, 1), note(62, 2), note(60, 3)], 0.5],
+  ])('opens %s early enough', (_name, notes, seconds) => {
+    expect(opensBefore(notes)).toBeCloseTo(seconds, 1);
+  });
+
+  it('measures the gap between notes at the chosen tempo', () => {
+    expect(opensBefore([note(60, 1), note(62, 1.5)], { tempo: 0.5 })).toBeCloseTo(0.5, 1);
+  });
+
+  it('keeps the shorter early window in flow mode', () => {
+    expect(opensBefore([note(60, 1), note(62, 2)], { mode: 'flow' })).toBeCloseTo(0.2, 1);
   });
 
   it('only waits for the practiced hand', () => {
