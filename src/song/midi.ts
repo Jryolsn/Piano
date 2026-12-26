@@ -1,5 +1,6 @@
 import { Midi } from '@tonejs/midi';
-import type { Hand, Note, Song } from './model';
+import { beatsFor } from './beats';
+import type { Beat, Hand, Note, Song } from './model';
 
 const PERCUSSION_CHANNEL = 9;
 const MIDDLE_C = 60;
@@ -16,9 +17,9 @@ export class MidiImportError extends Error {}
 /**
  * Parses a Standard MIDI File into a Song. Times are in seconds with all tempo changes applied.
  * Hands come from track/channel names, otherwise from pitch: with two parts the higher one is the
- * right hand; a single part is split at middle C.
+ * right hand; a single part is split at middle C. `barStarts` corrects the bars, see `beatsFor`.
  */
-export function songFromMidi(data: ArrayBuffer | Uint8Array, fallbackTitle: string): Song {
+export function songFromMidi(data: ArrayBuffer | Uint8Array, fallbackTitle: string, barStarts?: readonly number[]): Song {
   let midi: Midi;
   try {
     midi = new Midi(data);
@@ -49,8 +50,24 @@ export function songFromMidi(data: ArrayBuffer | Uint8Array, fallbackTitle: stri
   return {
     title: midi.name.trim() || fallbackTitle,
     notes,
+    beats: readBeats(midi, barStarts),
     duration: Math.max(...notes.map((n) => n.time + n.duration)),
   };
+}
+
+/** The beats up to the last note; none when the file has neither tempo nor time signature, as in free recordings. */
+function readBeats({ header, tracks }: Midi, barStarts?: readonly number[]): Beat[] {
+  if (header.timeSignatures.length === 0 && header.tempos.length === 0) return [];
+  const signatures = header.timeSignatures.map(({ ticks, timeSignature: [beats = 4, unit = 4] }) => ({
+    at: ticks / header.ppq,
+    beats,
+    unit,
+  }));
+  const lastTick = Math.max(...tracks.flatMap((t) => t.notes.map((n) => n.ticks + n.durationTicks)));
+  return beatsFor(signatures, lastTick / header.ppq, barStarts).map((beat) => ({
+    ...beat,
+    time: header.ticksToSeconds(Math.round(beat.time * header.ppq)),
+  }));
 }
 
 /** One hand per part, or undefined to split that part per note at middle C. */

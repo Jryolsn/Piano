@@ -20,11 +20,13 @@ export interface PracticeSettings {
   hand: HandChoice;
   /** Seconds of music visible ahead. */
   lookahead: number;
+  /** Click on every beat. */
+  metronome: boolean;
 }
 
 export const LOOKAHEAD_RANGE = { min: 1, max: 10, step: 0.5 } as const;
 
-export const defaultSettings: PracticeSettings = { mode: 'wait', tempo: 1, hand: 'both', lookahead: 4 };
+export const defaultSettings: PracticeSettings = { mode: 'wait', tempo: 1, hand: 'both', lookahead: 4, metronome: false };
 
 export function handsFor(choice: HandChoice): Hand[] {
   return choice === 'both' ? ['left', 'right'] : [choice];
@@ -43,7 +45,13 @@ export function playsSound(mode: SongMode): boolean {
   return !usesMic(mode);
 }
 
+/** Vänta stands still between the notes, so there is no steady beat to click. */
+export function hasBeat(mode: SongMode): boolean {
+  return mode !== 'wait';
+}
+
 const MODE_KEY = 'pianoapp.mode';
+const METRONOME_KEY = 'pianoapp.metronome';
 
 /** Last chosen mode, so it is preselected next time. */
 export function loadSongMode(storage?: Pick<Storage, 'getItem'>): SongMode {
@@ -53,6 +61,14 @@ export function loadSongMode(storage?: Pick<Storage, 'getItem'>): SongMode {
 
 export function saveSongMode(mode: SongMode, storage?: Pick<Storage, 'setItem'>): void {
   write(MODE_KEY, mode, storage);
+}
+
+export function loadMetronome(storage?: Pick<Storage, 'getItem'>): boolean {
+  return read(METRONOME_KEY, storage) === 'on';
+}
+
+export function saveMetronome(on: boolean, storage?: Pick<Storage, 'setItem'>): void {
+  write(METRONOME_KEY, on ? 'on' : 'off', storage);
 }
 
 // Storage may be unavailable (private mode); then nothing is remembered.

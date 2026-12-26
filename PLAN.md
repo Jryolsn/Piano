@@ -144,7 +144,7 @@ Principer:
 ### Fas 3 – Förfining
 - [ ] Kalibrering (brusgolv och nivå per oktav)
 - [x] Låten hörs som flygelljud i *Lyssna* (se Status 2026-11-23)
-- [ ] Metronom
+- [x] Taktstreck och valfri metronom (se beslutsloggen 2026-12-26)
 - [ ] Sparade framsteg per låt
 - [ ] iOS-bygge
 
@@ -227,3 +227,5 @@ Principer:
 | 2026-12-26 | Ett mörkt utseende i stället för att följa telefonens ljusa eller mörka läge, så att bibliotek och spelskärm hör ihop. |
 | 2026-12-26 | Typsnitt under SIL Open Font License 1.1 accepteras som resurser i appen. Licenstexten följer med i bygget. |
 | 2026-12-26 | Egen låtkatalog från Mutopia i stället för sökning mot en öppen MIDI-sajt: tydliga licenser (bara public domain och CC BY) och fungerar offline. BitMidi har sök-API men oklara rättigheter. |
+| 2026-12-26 | Metronomens klick ligger över 5 kHz, ovanför det område där detektorn letar toner, så att mikrofonen inte tar dem för pianotoner. Den hörs i Lyssna och Spela med, inte i Vänta, som saknar jämn puls. |
+| 2026-12-26 | Takten läses från MIDI-filens taktart, annars räknas 4/4. Upptakt syns inte i filen och går inte att gissa säkert (prövat mot katalogen), så katalogens låtar har den angiven i `barStarts`. Utan både tempo och taktart visas inga taktstreck. |

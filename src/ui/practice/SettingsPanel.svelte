@@ -1,18 +1,23 @@
 <script lang="ts">
   import { MAX_TEMPO, MIN_TEMPO } from '../../engine/practice';
+  import type { Beat } from '../../song/model';
   import Icon, { type IconName } from '../Icon.svelte';
-  import { LOOKAHEAD_RANGE, songModes, type HandChoice, type PracticeSettings } from './settings';
+  import { LOOKAHEAD_RANGE, hasBeat, songModes, type HandChoice, type PracticeSettings } from './settings';
 
   interface Props {
     settings: PracticeSettings;
     /** The song has notes for both hands, so one can be chosen. */
     twoHands: boolean;
+    /** The song's beats, which the metronome follows. */
+    beats: readonly Beat[] | undefined;
     looping: boolean;
     onToggleLoop: () => void;
     onClose: () => void;
   }
 
-  let { settings = $bindable(), twoHands, looping, onToggleLoop, onClose }: Props = $props();
+  let { settings = $bindable(), twoHands, beats, looping, onToggleLoop, onClose }: Props = $props();
+
+  const hasBeats = $derived(!!beats?.length);
 
   const hands: { value: HandChoice; label: string; icon: IconName }[] = [
     { value: 'left', label: 'Vänster', icon: 'hand-left' },
@@ -88,9 +93,30 @@
     />
   </label>
 
-  <button class="loop" role="switch" aria-checked={looping} onclick={onToggleLoop}>
+  <button
+    class="toggle"
+    role="switch"
+    aria-checked={settings.metronome && hasBeats}
+    disabled={!hasBeats}
+    onclick={() => (settings.metronome = !settings.metronome)}
+  >
+    <Icon name="metronome" />
+    <span class="toggle-text">
+      Metronom
+      {#if !beats}
+        <span class="hint">Ta bort låten och lägg till den igen för att få takten</span>
+      {:else if !hasBeats}
+        <span class="hint">Låten har ingen fast takt</span>
+      {:else if settings.metronome && !hasBeat(settings.mode)}
+        <span class="hint">Hörs i Lyssna och Spela med</span>
+      {/if}
+    </span>
+    <span class="switch"></span>
+  </button>
+
+  <button class="toggle" role="switch" aria-checked={looping} onclick={onToggleLoop}>
     <Icon name="loop" />
-    <span class="loop-text">
+    <span class="toggle-text">
       Upprepa ett avsnitt
       {#if looping}<span class="hint">Dra i pinnarna högst upp</span>{/if}
     </span>
@@ -191,7 +217,7 @@
     border-radius: 50%;
     background: var(--ivory);
   }
-  .loop {
+  .toggle {
     display: flex;
     align-items: center;
     gap: 14px;
@@ -199,7 +225,10 @@
     text-align: left;
     font-weight: 600;
   }
-  .loop-text {
+  .toggle:disabled {
+    color: var(--muted);
+  }
+  .toggle-text {
     flex: 1;
     display: grid;
   }
