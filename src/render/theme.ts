@@ -12,8 +12,11 @@ export const theme = {
   felt: '#a32a41',
   keyBed: '#060c0b',
   /** Keys are shaded from top to bottom. */
-  whiteKey: ['#d9d3c4', '#fbf7ec'],
+  whiteKey: ['#c9c2b2', '#ece6d8'],
   blackKey: ['#0b1110', '#2b3533'],
+  /** Note names on notes, and on the light and the coloured keys. */
+  noteLabel: '#14211e',
+  playLabel: '#ffffff',
   keyLabel: '#5c5a52',
   pressed: '#14211e',
   pressedOnBlack: '#f4eee0',
@@ -23,16 +26,16 @@ export const theme = {
   glow: 'rgba(134, 239, 172, 0.9)',
   /** Marker for a key that was played but is not the right note. */
   wrong: '#d9402f',
-  /** `sharp` is the darker shade of notes on black keys. */
+  /** Light at the hit line under a right note, and its sparks. */
+  flash: '#eafff1',
+  /** `sharp` is the darker shade of notes on black keys; `key` is strong enough to stand out among ivory keys. */
   hand: {
-    right: { note: '#8fb2ff', sharp: '#6a8fe6', active: '#bdd1ff' },
-    left: { note: '#f5a860', sharp: '#d9863a', active: '#ffcb98' },
-  } satisfies Record<Hand, { note: string; sharp: string; active: string }>,
+    right: { note: '#8fb2ff', sharp: '#6a8fe6', active: '#bdd1ff', key: '#2f6bff' },
+    left: { note: '#f5a860', sharp: '#d9863a', active: '#ffcb98', key: '#d86000' },
+  } satisfies Record<Hand, { note: string; sharp: string; active: string; key: string }>,
   /** Opacity of notes for hands not being practiced. */
   otherHandAlpha: 0.25,
   /** Opacity of notes that passed unplayed while listening. */
   missedAlpha: 0.3,
-  /** Opacity of the next-onset hint on the keyboard. */
-  hintAlpha: 0.4,
   font: 'Figtree, system-ui, sans-serif',
 } as const;
