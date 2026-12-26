@@ -53,3 +53,9 @@ Fontsource, unmodified. The licence texts are next to the font files and ship wi
 
 Built-in songs (`src/song/builtin.ts`) are public-domain melodies (traditional, Beethoven, Petzold,
 Pierpont) in the project's own simple arrangements, under the project's MIT license.
+
+**Song catalogue** (`public/songs/`): unmodified MIDI files from the Mutopia Project
+(https://www.mutopiaproject.org/). Most are in the public domain. These need credit, which the app shows next to
+the song: Swedish folk dances by Erik Sjölund (CC BY 2.5), "Bittendes Kind" by Ying-Chun Liu, "Consolation No. 3" and
+"Venetianisches Gondellied" by Ryan Prince (CC BY 3.0). Every file with its source and licence is listed in
+`docs/song-catalog.md`.

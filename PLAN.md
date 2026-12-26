@@ -191,6 +191,7 @@ Principer:
 - 2026-12-26: ny design. Appen har ett enda, mörkgrönt utseende med elfenbensvita knappar; färg används bara för händerna (blå höger, orange vänster) och rätt/fel. Typsnitten Besley (rubriker) och Figtree (text) ligger i `public/fonts/`, färger och gemensamma knappar i `ui/app.css`, notbrädets färger i `render/theme.ts`. Varje låt i biblioteket visar sin melodi (`render/preview.ts`). Startskärmen täcker noterna men inte tangenterna, och inställningarna ryms utan att scrolla. Rättar #26 och det mesta av #35.
 
 - 2026-12-26: tydligare tangenter. Tangenten som ska tryckas nu är helt färgad med notnamn, nästa har bara en färgad framkant. Fallande noter har namn där det får plats. Rätt ton ger ljus och gnistor (`render/sparks.ts`), som stängs av när telefonen är inställd på mindre rörelse.
+- 2026-12-26: låtkatalog. *Hitta fler låtar* i biblioteket öppnar 81 fria pianostycken från Mutopia med sökning och tre svårighetsgrader (`ui/library/CatalogScreen.svelte`, `song/catalog.ts`). MIDI-filerna följer med appen i `public/songs/`, källor och licenser står i `docs/song-catalog.md`. Svårighetsgraderna är en bedömning och kan behöva justeras.
 
 **Nästa steg:** Jerry testar övningsläget med riktigt piano. Sedan bättre bas (längre fönster eller CQT) och Capacitor-spiken (del 2).
 - Pianoljud (2026-11-23, bara vald hand hörs): i *Spela med* spelas låtens noter som samplad flygel (Salamander Grand Piano, CC-BY 3.0) i takt med notvyn, och tryck på tangenterna låter också. `audio/piano.ts` laddar 30 samples (var tredje halvton, mono mp3, 1,5 MB, i `public/samples/piano/`) och höjer eller sänker närmaste sample med uppspelningshastighet. `audio/song-player.ts` schemalägger noter ca 100 ms framåt på ljudklockan och drar av enhetens utlatens. Ljudet är avstängt i lägena med mikrofon, så detektorn inte hör appen. Ett högtalarmärke på spelskärmen slår av och på ljudet i *Spela med*.
@@ -225,3 +226,4 @@ Principer:
 | 2026-12-25 | Bakåt följer webbläsarens historik på alla plattformar. `@capacitor/app` (MIT) kopplar Androids bakåtknapp till den. |
 | 2026-12-26 | Ett mörkt utseende i stället för att följa telefonens ljusa eller mörka läge, så att bibliotek och spelskärm hör ihop. |
 | 2026-12-26 | Typsnitt under SIL Open Font License 1.1 accepteras som resurser i appen. Licenstexten följer med i bygget. |
+| 2026-12-26 | Egen låtkatalog från Mutopia i stället för sökning mot en öppen MIDI-sajt: tydliga licenser (bara public domain och CC BY) och fungerar offline. BitMidi har sök-API men oklara rättigheter. |
