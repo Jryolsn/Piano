@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   engineModeFor,
   handsFor,
+  loadChordNames,
   loadSongMode,
   playsSound,
+  saveChordNames,
   saveSongMode,
 } from './settings';
 
@@ -40,6 +42,16 @@ describe('song mode storage', () => {
       },
     };
     expect(loadSongMode(broken)).toBe('wait');
+  });
+});
+
+describe('chord names storage', () => {
+  it('shows them until they are turned off, and remembers that', () => {
+    const data = new Map<string, string>();
+    const storage = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
+    expect(loadChordNames(storage)).toBe(true);
+    saveChordNames(false, storage);
+    expect(loadChordNames(storage)).toBe(false);
   });
 });
 

@@ -4,6 +4,7 @@
     | 'play'
     | 'settings'
     | 'loop'
+    | 'chord'
     | 'edit'
     | 'delete'
     | 'close'
@@ -69,6 +70,11 @@
       <path d="M4 11V9.5A3 3 0 0 1 7 6.5h13.5" />
       <path d="M7 21l-3.5-3.5L7 14" />
       <path d="M20 13v1.5a3 3 0 0 1-3 3H3.5" />
+    {:else if name === 'chord'}
+      <path d="M15.5 17.5V3.5" />
+      <ellipse cx="11.5" cy="18" rx="4" ry="2.6" />
+      <ellipse cx="11.5" cy="12" rx="4" ry="2.6" />
+      <ellipse cx="11.5" cy="6" rx="4" ry="2.6" />
     {:else if name === 'edit'}
       <path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z" />
       <path d="M14.5 6.5l3 3" />

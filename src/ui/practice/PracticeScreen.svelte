@@ -7,9 +7,11 @@
   import { FftVerifier } from '../../audio/verifier';
   import { PracticeSession, type LoopRange } from '../../engine/practice';
   import type { RollFrame } from '../../render/roll';
+  import { theme } from '../../render/theme';
   import { keyRangeFor } from '../../render/keyboard';
   import { createKeepAwake } from '../../platform/keep-awake';
   import { onHidden } from '../../platform/visibility';
+  import { chordAt, leftHandChords } from '../../song/chords';
   import { handsIn, type Song } from '../../song/model';
   import RollCanvas from './RollCanvas.svelte';
   import ModePicker from './ModePicker.svelte';
@@ -25,8 +27,10 @@
     defaultSettings,
     engineModeFor,
     handsFor,
+    loadChordNames,
     loadSongMode,
     playsSound,
+    saveChordNames,
     saveSongMode,
     usesMic,
     type PracticeSettings,
@@ -45,7 +49,7 @@
 
   let { song, composer, piano, back, onExit }: Props = $props();
 
-  let settings = $state<PracticeSettings>({ ...defaultSettings, mode: loadSongMode() });
+  let settings = $state<PracticeSettings>({ ...defaultSettings, mode: loadSongMode(), chordNames: loadChordNames() });
   let loop = $state<LoopRange | null>(null);
   let panelOpen = $state(false);
   let closeSettings = () => {};
@@ -69,12 +73,16 @@
   const micSession = new MicSession();
   const listener = new PracticeListener(new FftVerifier());
 
+  const chords = $derived(leftHandChords(song.notes));
+  /** Name of the chord the left hand plays now. */
+  const chord = $derived(settings.chordNames && settings.hand !== 'right' ? chordAt(chords, time)?.name : undefined);
   const session = $derived(new PracticeSession(song));
   // Only the practiced hand is heard.
   const player = $derived(new SongPlayer(song.notes.filter((n) => handsFor(settings.hand).includes(n.hand)), piano));
   const audible = $derived(playsSound(settings.mode));
 
   $effect(() => saveSongMode(settings.mode));
+  $effect(() => saveChordNames(settings.chordNames));
 
   $effect(() => {
     session.setOptions({
@@ -380,6 +388,8 @@
     onScrub={scrub}
   />
 
+  {#if chord}<div class="chord" style:color={theme.hand.left.active}>{chord}</div>{/if}
+
   {#if !shown && (atStart || ended)}
     <div class="cover">
       <div class="opening">
@@ -453,6 +463,7 @@
       <SettingsPanel
         bind:settings
         twoHands={handsIn(song).length > 1}
+        hasChords={chords.length > 0}
         looping={!!loop}
         onToggleLoop={() => (loop = loop ? null : startLoop(time, song.duration))}
         onClose={() => closeSettings()}
@@ -512,6 +523,18 @@
     font-size: 0.9375rem;
     font-variant-numeric: tabular-nums;
     color: var(--muted);
+  }
+  /* Always in the lower left corner, so it is found without searching. */
+  .chord {
+    position: absolute;
+    left: max(14px, env(safe-area-inset-left));
+    bottom: calc(var(--keyboard) + 14px);
+    padding: 2px 10px;
+    border-radius: 8px;
+    background: rgb(15 32 29 / 0.85);
+    font-size: 1.375rem;
+    font-weight: 700;
+    pointer-events: none;
   }
   /* Hides the notes but not the keys, so the first keys to play can be found. */
   .cover {

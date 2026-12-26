@@ -7,12 +7,14 @@
     settings: PracticeSettings;
     /** The song has notes for both hands, so one can be chosen. */
     twoHands: boolean;
+    /** The left hand plays chords that can be named. */
+    hasChords: boolean;
     looping: boolean;
     onToggleLoop: () => void;
     onClose: () => void;
   }
 
-  let { settings = $bindable(), twoHands, looping, onToggleLoop, onClose }: Props = $props();
+  let { settings = $bindable(), twoHands, hasChords, looping, onToggleLoop, onClose }: Props = $props();
 
   const hands: { value: HandChoice; label: string; icon: IconName }[] = [
     { value: 'left', label: 'Vänster', icon: 'hand-left' },
@@ -88,9 +90,22 @@
     />
   </label>
 
-  <button class="loop" role="switch" aria-checked={looping} onclick={onToggleLoop}>
+  {#if hasChords}
+    <button
+      class="toggle"
+      role="switch"
+      aria-checked={settings.chordNames}
+      onclick={() => (settings.chordNames = !settings.chordNames)}
+    >
+      <Icon name="chord" />
+      <span class="toggle-text">Visa ackordnamn</span>
+      <span class="switch"></span>
+    </button>
+  {/if}
+
+  <button class="toggle" role="switch" aria-checked={looping} onclick={onToggleLoop}>
     <Icon name="loop" />
-    <span class="loop-text">
+    <span class="toggle-text">
       Upprepa ett avsnitt
       {#if looping}<span class="hint">Dra i pinnarna högst upp</span>{/if}
     </span>
@@ -191,7 +206,7 @@
     border-radius: 50%;
     background: var(--ivory);
   }
-  .loop {
+  .toggle {
     display: flex;
     align-items: center;
     gap: 14px;
@@ -199,7 +214,7 @@
     text-align: left;
     font-weight: 600;
   }
-  .loop-text {
+  .toggle-text {
     flex: 1;
     display: grid;
   }

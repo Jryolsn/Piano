@@ -20,11 +20,13 @@ export interface PracticeSettings {
   hand: HandChoice;
   /** Seconds of music visible ahead. */
   lookahead: number;
+  /** Show the name of the chord the left hand plays. */
+  chordNames: boolean;
 }
 
 export const LOOKAHEAD_RANGE = { min: 1, max: 10, step: 0.5 } as const;
 
-export const defaultSettings: PracticeSettings = { mode: 'wait', tempo: 1, hand: 'both', lookahead: 4 };
+export const defaultSettings: PracticeSettings = { mode: 'wait', tempo: 1, hand: 'both', lookahead: 4, chordNames: true };
 
 export function handsFor(choice: HandChoice): Hand[] {
   return choice === 'both' ? ['left', 'right'] : [choice];
@@ -53,6 +55,17 @@ export function loadSongMode(storage?: Pick<Storage, 'getItem'>): SongMode {
 
 export function saveSongMode(mode: SongMode, storage?: Pick<Storage, 'setItem'>): void {
   write(MODE_KEY, mode, storage);
+}
+
+const CHORD_NAMES_KEY = 'pianoapp.chordNames';
+
+export function loadChordNames(storage?: Pick<Storage, 'getItem'>): boolean {
+  const v = read(CHORD_NAMES_KEY, storage);
+  return v === null ? defaultSettings.chordNames : v === 'true';
+}
+
+export function saveChordNames(on: boolean, storage?: Pick<Storage, 'setItem'>): void {
+  write(CHORD_NAMES_KEY, String(on), storage);
 }
 
 // Storage may be unavailable (private mode); then nothing is remembered.
