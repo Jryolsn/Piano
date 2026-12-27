@@ -7,6 +7,7 @@ import { songFromMidi } from './midi';
 import { handsIn } from './model';
 
 const file = (id: string) => `public/songs/${id}.mid`;
+const files = CATALOG.filter((s) => !s.arrangement);
 const titles = (songs: CatalogSong[]) => songs.map((s) => s.title);
 
 function memoryStorage(): SongStorage {
@@ -20,10 +21,10 @@ function memoryStorage(): SongStorage {
 
 describe('catalogue files', () => {
   it('has one file per song and no others', () => {
-    expect(readdirSync('public/songs').sort()).toEqual(CATALOG.map((s) => `${s.id}.mid`).sort());
+    expect(readdirSync('public/songs').sort()).toEqual(files.map((s) => `${s.id}.mid`).sort());
   });
 
-  it.each(CATALOG)('$id is playable with both hands and has the right length', (song) => {
+  it.each(files)('$id is playable with both hands and has the right length', (song) => {
     expect(existsSync(file(song.id))).toBe(true);
     const parsed = songFromMidi(new Uint8Array(readFileSync(file(song.id))), song.title);
     expect(handsIn(parsed)).toEqual(['left', 'right']);
@@ -43,6 +44,10 @@ describe('catalogue files', () => {
       expect(notes.find((n) => Math.abs(n.time - start) < 0.01)?.midi, `bar ${bar}`).toBe(midi);
     }
   });
+});
+
+it('has unique ids', () => {
+  expect(new Set(CATALOG.map((s) => s.id)).size).toBe(CATALOG.length);
 });
 
 describe('searchCatalog', () => {
@@ -71,6 +76,13 @@ describe('addCatalogSong', () => {
     const entries = await importedEntries(storage);
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({ title: 'Für Elise', composer: 'Ludwig van Beethoven', source: 'imported' });
+  });
+
+  it('saves a song in the project\'s own notation without fetching anything', async () => {
+    vi.stubGlobal('fetch', () => Promise.reject(new Error('should not fetch')));
+    const entry = await addCatalogSong(memoryStorage(), CATALOG.find((s) => s.id === 'amazing-grace')!);
+    expect(entry.title).toBe('Amazing Grace');
+    expect(handsIn(entry.song)).toEqual(['left', 'right']);
   });
 
   it('saves nothing when the file is missing', async () => {

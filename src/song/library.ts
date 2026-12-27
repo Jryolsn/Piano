@@ -54,14 +54,13 @@ export async function importMidiFile(
   return store(storage, { id, importedAt: now, song });
 }
 
-/** Stores a MIDI file under a known title and composer instead of the names in the file. */
-export async function saveMidi(
+/** Stores a song that is already parsed. */
+export async function saveSong(
   storage: SongStorage,
-  data: ArrayBuffer,
-  { id, title, composer, barStarts }: { id: string; title: string; composer: string; barStarts?: readonly number[] },
+  song: Song,
+  { id, composer }: { id: string; composer: string },
   now = Date.now(),
 ): Promise<LibraryEntry> {
-  const song = { ...songFromMidi(data, title, barStarts), title };
   return store(storage, { id, importedAt: now, composer, song });
 }
 
