@@ -8,6 +8,8 @@
   import { TimedPlayer } from '../../audio/timed-player';
   import { FftVerifier } from '../../audio/verifier';
   import { PracticeSession, type LoopRange } from '../../engine/practice';
+  import { buildSteps } from '../../engine/steps';
+  import type { LoopEdge } from '../../render/loop-lines';
   import type { RollFrame } from '../../render/roll';
   import { theme } from '../../render/theme';
   import { keyRangeFor } from '../../render/keyboard';
@@ -22,7 +24,7 @@
   import type { BackStack } from '../back-stack';
   import { formatTime } from '../format';
   import Icon from '../Icon.svelte';
-  import { startLoop } from './loop';
+  import { dragLoopEdge, snapTime, startLoop } from './loop';
   import { shortcutFor } from './shortcuts';
   import { concerns, countInFor, MIC_LOST, micProblem, SOUND_PROBLEM, type StartProblem } from './start';
   import {
@@ -61,6 +63,9 @@
     metronome: loadMetronome(),
   });
   let loop = $state<LoopRange | null>(null);
+  /** Height of the controls at the top, which cover part of the notes while paused. */
+  let topHeight = $state(0);
+  let insetLeft = 0;
   let panelOpen = $state(false);
   let closeSettings = () => {};
   let time = $state(0);
@@ -142,7 +147,9 @@
       time: s.time,
       lookahead: untrack(() => settings.lookahead),
       hands: s.options.hands,
-      loop: s.options.loop,
+      loop: untrack(() => loop),
+      loopEditTop: untrack(() => (shown ? undefined : topHeight)),
+      insetLeft,
       expected: s.waiting ? s.expected() : undefined,
       pressed: untrack(() => (performance.now() < heardUntil ? [...pressed, ...heardKeys] : pressed)),
       judged: s.playing && untrack(() => usesMic(settings.mode)),
@@ -163,7 +170,8 @@
 
   /** While the song runs only the notes, keys and a slim progress bar are shown. */
   const shown = $derived(playing || resumeAfterScrub);
-  const atStart = $derived(time === 0);
+  /** The start cover makes way for the notes as soon as there is a loop to place on them. */
+  const atStart = $derived(time === 0 && !loop);
   const ended = $derived(!playing && time >= song.duration);
   const bar = $derived(shown ? null : barAt(song, time));
   const summary = $derived(ended ? session.summary() : null);
@@ -193,7 +201,7 @@
    * and open the mic or resume the audio before any await: browsers only allow it then.
    */
   async function play() {
-    if (ended) seek(loop?.from ?? 0);
+    if (session.startTime !== session.time) seek(session.startTime);
     closeSettings();
     problem = null;
     const attempt = ++startAttempt;
@@ -239,6 +247,27 @@
     listener.reset();
     player.reset(session.time);
     clicker.reset(session.time);
+  }
+
+  /** Changes the loop from the controls; the notes follow to its start when they are outside it. */
+  function setLoop(next: LoopRange | null) {
+    loop = next;
+    if (next && (session.time < next.from || session.time >= next.to)) seek(next.from);
+  }
+
+  /** Loop lines are drawn to the start of notes and bars: just past a note would leave it out of the loop. */
+  const snapTargets = $derived(
+    [
+      ...buildSteps(song.notes, ['left', 'right']).map((s) => s.time),
+      ...(song.beats ?? []).filter((b) => b.bar !== undefined).map((b) => b.time),
+    ].sort((a, b) => a - b),
+  );
+
+  /** Dragging a loop line on the notes. The notes stand still unless the line is held past their edge. */
+  function dragLoopLine(edge: LoopEdge, to: number, reach: number, scroll: number) {
+    if (!loop) return;
+    if (scroll !== 0) seek(session.time + scroll);
+    loop = dragLoopEdge(loop, edge, snapTime(to, snapTargets, reach), song.duration);
   }
 
   /** Dragging the notes moves the song; it stays paused meanwhile and resumes if it was playing. */
@@ -351,6 +380,15 @@
     closeSettings = back.open(() => (panelOpen = false));
   }
 
+  /** Reads the safe area, which only CSS knows; it changes when the phone is turned. */
+  function measureInset(screen: HTMLElement) {
+    const observer = new ResizeObserver(() => {
+      insetLeft = parseFloat(getComputedStyle(screen).getPropertyValue('scroll-padding-left')) || 0;
+    });
+    observer.observe(screen);
+    return { destroy: () => observer.disconnect() };
+  }
+
   onMount(() => {
     // Keep the screen on for the whole song screen, also while paused between tries.
     const keepAwake = createKeepAwake();
@@ -399,7 +437,7 @@
   {/if}
 {/snippet}
 
-<div class="screen">
+<div class="screen" use:measureInset>
   <RollCanvas
     {song}
     label="Noter till {song.title}"
@@ -409,9 +447,10 @@
     onKeyUp={keyUp}
     onTap={tapBoard}
     onScrub={scrub}
+    onLoopDrag={dragLoopLine}
   />
 
-  {#if chord}<div class="chord" style:color={theme.hand.left.active}>{chord}</div>{/if}
+  {#if chord}<div class="chord" class:beside-handles={!shown && loop} style:color={theme.hand.left.active}>{chord}</div>{/if}
 
   {#if !shown && (atStart || ended)}
     <div class="cover">
@@ -441,14 +480,14 @@
     </div>
   {/if}
 
-  <div class="top" class:paused={!shown}>
+  <div class="top" class:paused={!shown} bind:clientHeight={topHeight}>
     <ProgressBar
       {time}
       duration={song.duration}
       {loop}
       interactive={!shown}
       onSeek={seek}
-      onLoopChange={(l) => (loop = l)}
+      onLoopChange={setLoop}
     />
     {#if !shown}
       <div class="controls">
@@ -462,6 +501,16 @@
           <span class="name">{song.title}</span>
           <span class="time">{formatTime(time)} / {formatTime(song.duration)}{#if bar}{' '}· Takt {bar.bar} av {bar.of}{/if}</span>
         </div>
+        <button
+          class="round-button"
+          class:primary={loop}
+          aria-pressed={!!loop}
+          onclick={() => setLoop(loop ? null : startLoop(time, song.duration))}
+          aria-label="Upprepa ett avsnitt"
+          title="Upprepa ett avsnitt"
+        >
+          <Icon name="loop" />
+        </button>
         <button class="round-button" onclick={openSettings} aria-label="Inställningar"><Icon name="settings" /></button>
       </div>
     {/if}
@@ -474,7 +523,7 @@
       {@render problemNote()}
       {#if pending}
         {@render pendingNote()}
-      {:else if !shownProblem}
+      {:else if !shownProblem && !loop}
         <p>Tryck på brädet för att fortsätta</p>
       {/if}
     </div>
@@ -488,8 +537,6 @@
         twoHands={handsIn(song).length > 1}
         hasChords={chords.length > 0}
         beats={song.beats}
-        looping={!!loop}
-        onToggleLoop={() => (loop = loop ? null : startLoop(time, song.duration))}
         onClose={() => closeSettings()}
       />
     </div>
@@ -504,6 +551,8 @@
     --keyboard: min(24%, 170px);
     background: var(--room);
     overflow: hidden;
+    /* Has no effect here; read by `measureInset`. */
+    scroll-padding-left: env(safe-area-inset-left);
     user-select: none;
     -webkit-user-select: none;
   }
@@ -559,6 +608,10 @@
     font-size: 1.375rem;
     font-weight: 700;
     pointer-events: none;
+  }
+  /* The Start handle of the loop is in the corner. */
+  .chord.beside-handles {
+    left: calc(env(safe-area-inset-left) + 74px);
   }
   /* Hides the notes but not the keys, so the first keys to play can be found. */
   .cover {

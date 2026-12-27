@@ -48,6 +48,11 @@ export function timeToY(t: number, time: number, lookahead: number, hitY: number
   return hitY - ((t - time) / lookahead) * hitY;
 }
 
+/** Song time at a vertical position: the inverse of `timeToY`. */
+export function yToTime(y: number, time: number, lookahead: number, hitY: number): number {
+  return time + dragToSeconds(hitY - y, lookahead, hitY);
+}
+
 /** Song seconds covered by a vertical drag of `dy` pixels (downwards moves the song forward). */
 export function dragToSeconds(dy: number, lookahead: number, hitY: number): number {
   return hitY > 0 ? (dy / hitY) * lookahead : 0;

@@ -10,6 +10,9 @@ export const theme = {
   barLine: 'rgba(244, 238, 224, 0.2)',
   /** Loop start and end lines on the roll. */
   loop: '#f4eee0',
+  loopText: '#14211e',
+  /** Laid over the notes outside the loop while it can be changed. */
+  outsideLoop: 'rgba(9, 19, 17, 0.6)',
   /** Felt strip where the notes meet the keys, like on a grand piano. */
   felt: '#a32a41',
   keyBed: '#060c0b',

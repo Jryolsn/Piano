@@ -1,6 +1,7 @@
 import type { LoopRange, StepResult } from '../engine/practice';
 import type { Beat, Hand, Note } from '../song/model';
 import { isBlack, keyRangeFor, layoutKeys, noteName, type KeyRange, type KeyRect } from './keyboard';
+import { loopLineAt, loopLines, type LoopLine } from './loop-lines';
 import { Sparks } from './sparks';
 import { theme } from './theme';
 import { firstVisibleIndex, nextOnset, timeToY } from './timeline';
@@ -22,6 +23,10 @@ export interface RollFrame {
   hit?: readonly number[];
   /** Practiced loop; its start and end are marked as lines across the roll. */
   loop?: LoopRange | null;
+  /** Set while the loop can be changed: top of the free part of the roll, below the controls. */
+  loopEditTop?: number;
+  /** Width of a notch at the left edge, which the loop handles keep clear of. */
+  insetLeft?: number;
   /** Step result per note, for hit/missed feedback. */
   resultOf?: (note: Note) => StepResult | undefined;
 }
@@ -104,7 +109,9 @@ export class RollRenderer {
     const { sounding, lit, glowing } = this.drawNotes(frame, hitY);
     ctx.fillStyle = this.fills.fade;
     ctx.fillRect(0, 0, w, FADE_PX);
-    if (frame.loop) this.drawLoop(frame, frame.loop, hitY);
+    const handles = this.loopLines(frame);
+    if (handles) this.drawLoopEditor(handles, hitY);
+    else if (frame.loop) this.drawLoop(frame, frame.loop, hitY);
     this.drawKeyboard(frame, hitY, keyboardHeight, sounding, lit);
     this.drawFlashes(hitY, lit);
     this.updateSparks(frame.time, dt, hitY, glowing);
@@ -114,6 +121,18 @@ export class RollRenderer {
   /** Y of the hit line in CSS pixels. */
   hitLineY(): number {
     return this.cssHeight - this.keyboardHeight();
+  }
+
+  /** The loop line that can be dragged from a CSS-pixel point, if any. */
+  loopLineAt(frame: RollFrame, x: number, y: number): LoopLine | null {
+    const lines = this.loopLines(frame);
+    return lines && loopLineAt(lines, x, y);
+  }
+
+  /** The draggable loop lines, or null when the loop cannot be changed now. */
+  private loopLines({ time, lookahead, loop, loopEditTop: top, insetLeft: left = 0 }: RollFrame): LoopLine[] | null {
+    if (!loop || top === undefined) return null;
+    return loopLines({ time, lookahead, loop, top, left, hitY: this.hitLineY() });
   }
 
   /** MIDI number of the keyboard key at a CSS-pixel point, or null outside the keyboard. */
@@ -282,18 +301,56 @@ export class RollRenderer {
     ctx.lineWidth = 2;
     ctx.setLineDash([10, 6]);
     ctx.font = `600 13px ${theme.font}`;
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'bottom';
-    for (const [t, label, align] of [[loop.from, 'Start', 'left'], [loop.to, 'Stopp', 'right']] as const) {
+    for (const [t, label] of [[loop.from, 'Start'], [loop.to, 'Stopp']] as const) {
       const y = timeToY(t, frame.time, frame.lookahead, hitY);
       if (y < 0 || y > hitY) continue;
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(w, y);
       ctx.stroke();
-      ctx.textAlign = align;
-      ctx.fillText(label, align === 'left' ? 8 : w - 8, y - 4);
+      ctx.fillText(label, (frame.insetLeft ?? 0) + 8, y - 4);
     }
     ctx.restore();
+  }
+
+  /** Solid lines with handles to drag, and the notes outside the loop dimmed. */
+  private drawLoopEditor(lines: readonly LoopLine[], hitY: number): void {
+    const { ctx, cssWidth: w } = this;
+    ctx.fillStyle = theme.outsideLoop;
+    for (const { edge, y } of lines) {
+      const end = Math.max(0, Math.min(hitY, y));
+      if (edge === 'to') ctx.fillRect(0, 0, w, end);
+      else ctx.fillRect(0, end, w, hitY - end);
+    }
+    for (const { edge, y, visible, handle: h } of lines) {
+      const middle = h.y + h.height / 2;
+      ctx.fillStyle = theme.loop;
+      if (visible) ctx.fillRect(0, y - 1.5, w, 3);
+      // A tab that grows out of the screen edge.
+      ctx.beginPath();
+      ctx.roundRect(0, h.y, h.x + h.width, h.height, [0, h.height / 2, h.height / 2, 0]);
+      ctx.fill();
+      ctx.fillStyle = theme.loopText;
+      // Arrows for where the handle can go; only one when the line is further away in that direction.
+      if (visible || y < h.y) this.drawArrow(h.x + 10, middle - 2, -1);
+      if (visible || y > h.y) this.drawArrow(h.x + 10, middle + 2, 1);
+      ctx.font = `700 13px ${theme.font}`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(edge === 'from' ? 'Start' : 'Stopp', h.x + 18, middle + 1);
+    }
+  }
+
+  /** Small triangle from `y`, pointing up (-1) or down (1). */
+  private drawArrow(x: number, y: number, direction: 1 | -1): void {
+    const { ctx } = this;
+    ctx.beginPath();
+    ctx.moveTo(x - 4, y);
+    ctx.lineTo(x + 4, y);
+    ctx.lineTo(x, y + 5 * direction);
+    ctx.fill();
   }
 
   private drawKeyboard(frame: RollFrame, top: number, height: number, sounding: Map<number, Hand>, lit: Set<number>): void {

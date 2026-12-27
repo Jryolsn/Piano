@@ -2,8 +2,10 @@
   import { onMount } from 'svelte';
   import { RollRenderer, type RollFrame } from '../../render/roll';
   import { Sparks } from '../../render/sparks';
-  import { dragToSeconds } from '../../render/timeline';
+  import type { LoopEdge } from '../../render/loop-lines';
+  import { dragToSeconds, yToTime } from '../../render/timeline';
   import { isTap, TAP_MAX_DISTANCE } from './gestures';
+  import { edgeLimits } from './loop';
   import type { Song } from '../../song/model';
 
   interface Props {
@@ -20,9 +22,11 @@
     onTap?: () => void;
     /** Dragging or wheeling over the note area: `start`, then `move` with the song seconds to shift by, then `end`. */
     onScrub?: (phase: 'start' | 'move' | 'end', seconds?: number) => void;
+    /** Dragging a loop line to a song time. `reach` is the seconds within which it may snap; `scroll` moves the song along. */
+    onLoopDrag?: (edge: LoopEdge, to: number, reach: number, scroll: number) => void;
   }
 
-  let { song, label, frame, lookahead, onKeyDown, onKeyUp, onTap, onScrub }: Props = $props();
+  let { song, label, frame, lookahead, onKeyDown, onKeyUp, onTap, onScrub, onLoopDrag }: Props = $props();
   /** Key held by each active pointer, so multi-touch chords work. */
   const held = new Map<number, number>();
 
@@ -31,12 +35,58 @@
   /** The wheel counts as released after this many ms without events. */
   const WHEEL_IDLE_MS = 180;
 
-  /** The pointer dragging the note area, if any. */
-  let drag: { id: number; startX: number; startY: number; lastY: number; startedAt: number; moved: boolean } | null = null;
+  /** A dragged loop line snaps to notes and bar lines this close. */
+  const SNAP_PX = 8;
+  /** Dragged this far past the edge of the roll, a loop line scrolls the song at full speed: one screen per second. */
+  const SCROLL_PX = 80;
+
+  interface Drag {
+    id: number;
+    startX: number;
+    startY: number;
+    lastY: number;
+    startedAt: number;
+    moved: boolean;
+    /** The loop line taken hold of, and how far above the pointer it is. */
+    line?: { edge: LoopEdge; offset: number };
+  }
+
+  /** The pointer dragging the note area or a loop line, if any. */
+  let drag: Drag | null = null;
+  /** What was last drawn. */
+  let shown: RollFrame | undefined;
+  /** The mouse is over a loop line. */
+  let overLine = $state(false);
   let wheelTimer: ReturnType<typeof setTimeout> | undefined;
 
   function secondsFor(dy: number): number {
     return dragToSeconds(dy, lookahead, renderer?.hitLineY() ?? 0);
+  }
+
+  /** The loop line under the pointer, with its position on the canvas; a line out of sight is held by its handle. */
+  function lineUnder(e: PointerEvent): Drag['line'] {
+    const { left, top } = canvas.getBoundingClientRect();
+    const line = shown && renderer?.loopLineAt(shown, e.clientX - left, e.clientY - top);
+    if (!line) return undefined;
+    const lineY = line.visible ? line.y : line.handle.y + line.handle.height / 2;
+    return { edge: line.edge, offset: lineY - (e.clientY - top) };
+  }
+
+  /** Runs once per frame, so a line held past the edge of the roll keeps scrolling while the pointer is still. */
+  function dragLine(dt: number) {
+    if (!drag?.line || !drag.moved || !renderer || !shown?.loop || shown.loopEditTop === undefined) return;
+    const { edge, offset } = drag.line;
+    const { time, loop, lookahead, loopEditTop: top } = shown;
+    const hitY = renderer.hitLineY();
+    const wanted = drag.lastY - canvas.getBoundingClientRect().top + offset;
+    const y = Math.max(top, Math.min(hitY, wanted));
+    const to = yToTime(y, time, lookahead, hitY);
+    const speed = Math.max(-1, Math.min(1, (y - wanted) / SCROLL_PX));
+    const { min, max } = edgeLimits(loop, edge, song.duration);
+    // Scrolling stops where the line does.
+    const scroll =
+      speed > 0 ? Math.max(0, Math.min(max - to, speed * lookahead * dt)) : Math.min(0, Math.max(min - to, speed * lookahead * dt));
+    onLoopDrag?.(edge, to + scroll, dragToSeconds(SNAP_PX, lookahead, hitY), scroll);
   }
 
   function pointerDown(e: PointerEvent) {
@@ -51,6 +101,7 @@
         lastY: e.clientY,
         startedAt: e.timeStamp,
         moved: false,
+        line: lineUnder(e),
       };
       return;
     }
@@ -59,21 +110,24 @@
   }
 
   function pointerMove(e: PointerEvent) {
+    if (!drag) overLine = e.pointerType === 'mouse' && !!lineUnder(e);
     if (!drag || drag.id !== e.pointerId) return;
     if (!drag.moved) {
       if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < TAP_MAX_DISTANCE) return;
       drag.moved = true;
-      onScrub?.('start');
+      if (!drag.line) onScrub?.('start');
     }
-    onScrub?.('move', secondsFor(e.clientY - drag.lastY));
+    if (!drag.line) onScrub?.('move', secondsFor(e.clientY - drag.lastY));
     drag.lastY = e.clientY;
   }
 
   function pointerUp(e: PointerEvent) {
     if (drag?.id === e.pointerId) {
-      const { moved, startX, startY, startedAt } = drag;
+      const { moved, line, startX, startY, startedAt } = drag;
       drag = null;
-      if (moved) onScrub?.('end');
+      if (moved) {
+        if (!line) onScrub?.('end');
+      }
       else if (e.type === 'pointerup' && isTap(e.clientX - startX, e.clientY - startY, e.timeStamp - startedAt)) onTap?.();
       return;
     }
@@ -85,6 +139,7 @@
 
   /** Content follows the wheel: scrolling down moves the notes up, which is back in the song. */
   function wheel(e: WheelEvent) {
+    if (drag?.line) return;
     if (wheelTimer === undefined) onScrub?.('start');
     else clearTimeout(wheelTimer);
     const px = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * WHEEL_LINE_PX : e.deltaY;
@@ -117,7 +172,9 @@
       // Clamp so a backgrounded tab does not jump the song forward.
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
-      r.draw(frame(dt), dt);
+      dragLine(dt);
+      shown = frame(dt);
+      r.draw(shown, dt);
       raf = requestAnimationFrame(loop);
     });
 
@@ -130,6 +187,7 @@
 </script>
 
 <canvas
+  class:over-line={overLine}
   bind:this={canvas}
   onpointerdown={pointerDown}
   onpointermove={pointerMove}
@@ -144,5 +202,8 @@
     width: 100%;
     height: 100%;
     touch-action: none;
+  }
+  .over-line {
+    cursor: ns-resize;
   }
 </style>

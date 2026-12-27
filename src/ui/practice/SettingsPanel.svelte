@@ -12,12 +12,10 @@
     hasChords: boolean;
     /** The song's beats, which the metronome follows. */
     beats: readonly Beat[] | undefined;
-    looping: boolean;
-    onToggleLoop: () => void;
     onClose: () => void;
   }
 
-  let { settings = $bindable(), twoHands, hasChords, beats, looping, onToggleLoop, onClose }: Props = $props();
+  let { settings = $bindable(), twoHands, hasChords, beats, onClose }: Props = $props();
 
   const hasBeats = $derived(!!beats?.length);
 
@@ -124,15 +122,6 @@
       {:else if settings.metronome && !hasBeat(settings.mode)}
         <span class="hint">Hörs i Lyssna och Spela med</span>
       {/if}
-    </span>
-    <span class="switch"></span>
-  </button>
-
-  <button class="toggle" role="switch" aria-checked={looping} onclick={onToggleLoop}>
-    <Icon name="loop" />
-    <span class="toggle-text">
-      Upprepa ett avsnitt
-      {#if looping}<span class="hint">Dra i pinnarna högst upp</span>{/if}
     </span>
     <span class="switch"></span>
   </button>
