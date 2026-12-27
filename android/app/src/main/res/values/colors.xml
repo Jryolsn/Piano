@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Same as the room colour in src/ui/app.css -->
+    <color name="room">#0F201D</color>
+</resources>
