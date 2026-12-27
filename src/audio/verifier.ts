@@ -44,6 +44,15 @@ export interface VerifierOptions {
   subOctaveDb: number;
   /** A partial must exceed the spectrum on either side of it by this much; thuds and rumble don't. */
   contrastDb: number;
+  /**
+   * A struck string holds its pitch while a voice glides. Partials may move this many cents (more
+   * below middle C, where bins are wide) between a frame and the `steadyFrames` before it.
+   */
+  steadyCents: number;
+  steadyFrames: number;
+  /** This many of a note's `steadyOf` strongest partials must hold their pitch. */
+  steadyPartials: number;
+  steadyOf: number;
 }
 
 export const DEFAULT_VERIFIER_OPTIONS: VerifierOptions = {
@@ -65,6 +74,10 @@ export const DEFAULT_VERIFIER_OPTIONS: VerifierOptions = {
   oddEvenDb: 15,
   subOctaveDb: 25,
   contrastDb: 10,
+  steadyCents: 5,
+  steadyFrames: 4,
+  steadyPartials: 2,
+  steadyOf: 4,
 };
 
 /** Per-frame values shared by all note checks. */
@@ -80,6 +93,8 @@ interface FrameContext {
 /** Semitone distances from a note to its 2nd to 7th harmonic. */
 const HARMONIC_INTERVALS = [12, 19, 24, 28, 31, 34];
 
+const MIDDLE_C_HZ = midiToFrequency(60);
+
 interface NoteLevel {
   score: number;
   /** Strongest harmonic level, dB. */
@@ -92,10 +107,11 @@ interface NoteLevel {
  * them odd (rules out mistaking the octave below for it). Above `fundamentalRequiredHz` the
  * fundamental itself must be present, since in chords another note's overtones can otherwise fake
  * a note (C4's third harmonic is G5, G4's second). A note is also rejected when the octave below
- * is sounding and not expected, since all its partials are harmonics of that lower note.
+ * is sounding and not expected, since all its partials are harmonics of that lower note, or when its
+ * pitch moves, as in speech.
  *
  * Stateful: call `detect` at a steady rate; each note must have risen by `riseDb` over the last
- * `historyFrames` calls.
+ * `historyFrames` calls and held its pitch over the last `steadyFrames`.
  */
 export class FftVerifier implements Detector {
   readonly options: VerifierOptions;
@@ -170,6 +186,7 @@ export class FftVerifier implements Detector {
     if (!expectedMidi.includes(midi - 12) && this.subOctaveSounds(db, binHz, threshold, midi, now.level)) {
       score = Math.min(score, 0.4);
     }
+    if (score >= 0.5 && !this.holdsPitch(ctx, midi)) score = 0.4;
     return score;
   }
 
@@ -228,6 +245,26 @@ export class FftVerifier implements Detector {
     return Math.min(half, threeHalves) >= Math.max(threshold, level - this.options.subOctaveDb);
   }
 
+  /** True when enough of the note's strongest partials have kept their frequency over the last frames. */
+  private holdsPitch({ db, past, binHz, threshold }: FrameContext, midi: number): boolean {
+    const { harmonics, maxHz, steadyCents, steadyFrames, steadyPartials, steadyOf } = this.options;
+    if (past.length < steadyFrames) return false;
+    const recent = past.slice(-steadyFrames);
+    const f0 = midiToFrequency(midi);
+    const partials: { hz: number; level: number }[] = [];
+    for (let h = 1; h <= harmonics && h * f0 < maxHz; h++) {
+      const level = this.peakNear(db, binHz, h * f0);
+      if (level >= threshold) partials.push({ hz: h * f0, level });
+    }
+    const strongest = partials.sort((a, b) => b.level - a.level).slice(0, steadyOf);
+    const steady = strongest.filter(({ hz }) => {
+      const now = this.strongestNear(db, binHz, hz).hz;
+      const limit = steadyCents * Math.max(1, MIDDLE_C_HZ / hz);
+      return recent.every((p) => Math.abs(1200 * Math.log2(this.strongestNear(p, binHz, hz).hz / now)) <= limit);
+    });
+    return strongest.length > 0 && steady.length >= Math.min(steadyPartials, strongest.length);
+  }
+
   private window(db: Float32Array, binHz: number, hz: number): [number, number] {
     const ratio = 2 ** (this.options.toleranceCents / 1200);
     const lo = Math.max(1, Math.floor(hz / ratio / binHz));
@@ -246,17 +283,23 @@ export class FftVerifier implements Detector {
     return level;
   }
 
-  /** Level of the partial at `hz`, or -Infinity when there is no distinct peak at that frequency. */
-  private peakNear(db: Float32Array, binHz: number, hz: number): number {
+  /** The strongest bin near `hz`, and the frequency at the top of a parabola through it and its neighbours. */
+  private strongestNear(db: Float32Array, binHz: number, hz: number): { at: number; hz: number } {
     const [lo, hi] = this.window(db, binHz, hz);
     let at = lo;
     for (let i = lo; i <= hi; i++) if (db[i]! > db[at]!) at = i;
     const [before, peak, after] = [db[at - 1]!, db[at]!, db[at + 1]!];
-    if (peak < before || peak < after) return -Infinity;
-
-    // The peak of a parabola through the three bins tells bass semitones apart, which are only a bin or so wide.
     const curve = before - 2 * peak + after;
-    const peakHz = (at + (curve === 0 ? 0 : (0.5 * (before - after)) / curve)) * binHz;
+    return { at, hz: (at + (curve === 0 ? 0 : (0.5 * (before - after)) / curve)) * binHz };
+  }
+
+  /** Level of the partial at `hz`, or -Infinity when there is no distinct peak at that frequency. */
+  private peakNear(db: Float32Array, binHz: number, hz: number): number {
+    const { at, hz: peakHz } = this.strongestNear(db, binHz, hz);
+    const peak = db[at]!;
+    if (peak < db[at - 1]! || peak < db[at + 1]!) return -Infinity;
+
+    // The interpolated frequency tells bass semitones apart, which are only a bin or so wide.
     const tolerance = hz * (2 ** (this.options.toleranceCents / 1200) - 1) + this.options.toleranceBins * binHz;
     if (Math.abs(peakHz - hz) > tolerance) return -Infinity;
 

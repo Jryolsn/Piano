@@ -21,9 +21,16 @@ function tone(midis: number[], { skipFundamental = false } = {}): Float32Array {
 }
 
 /** Runs one frame with a single expected chord. */
-function detect(v: FftVerifier, frame: Float32Array, expected: number[], candidates: number[] = []) {
+function detectOnce(v: FftVerifier, frame: Float32Array, expected: number[], candidates: number[] = []) {
   const { chords, heard } = v.detect(frame, SR, [expected], candidates);
   return { ...chords[0]!, heard };
+}
+
+/** Plays a sound after silence, for as many frames as it takes to tell that its pitch is steady. */
+function detect(v: FftVerifier, frame: Float32Array, expected: number[], candidates: number[] = []) {
+  detectOnce(v, new Float32Array(N), expected, candidates);
+  for (let i = 0; i < v.options.steadyFrames; i++) detectOnce(v, frame, expected, candidates);
+  return detectOnce(v, frame, expected, candidates);
 }
 
 describe('FftVerifier', () => {
@@ -51,14 +58,26 @@ describe('FftVerifier', () => {
 
   it('rejects a note that is still ringing from before', () => {
     const verifier = new FftVerifier();
-    detect(verifier, tone([60]), [60]);
-    expect(detect(verifier, tone([60]), [60]).match).toBe(false);
+    for (let i = 0; i < 10; i++) expect(detectOnce(verifier, tone([60]), [60]).match).toBe(false);
   });
 
-  it('accepts a note that starts after silence', () => {
+  it.each([
+    ['accepts a note that holds its pitch', 0, true],
+    ['rejects a voice that glides through a note', 4, false],
+  ])('%s', (_name, semitonesPerSecond, matched) => {
     const verifier = new FftVerifier();
-    detect(verifier, new Float32Array(N), [60]);
-    expect(detect(verifier, tone([60]), [60]).match).toBe(true);
+    detectOnce(verifier, new Float32Array(N), [60]);
+    // Reaches middle C after 0.25 s.
+    let phase = 0;
+    const sound = Float32Array.from({ length: SR / 2 }, (_, i) => {
+      phase += (2 * Math.PI * midiToFrequency(60 + semitonesPerSecond * (i / SR - 0.25))) / SR;
+      return [1, 2, 3, 4, 5, 6].reduce((sum, h) => sum + (0.2 / h) * Math.sin(h * phase), 0);
+    });
+    let match = false;
+    for (let end = N; end <= sound.length; end += SR / 60) {
+      match ||= detectOnce(verifier, sound.subarray(end - N, end), [60]).match;
+    }
+    expect(match).toBe(matched);
   });
 
   it('rejects the octave above when only the lower note sounds', () => {
@@ -67,7 +86,7 @@ describe('FftVerifier', () => {
 
   it('rejects a faint note once it has learned the room is quiet', () => {
     const verifier = new FftVerifier();
-    for (let i = 0; i < 120; i++) detect(verifier, tone([60]).map((x) => x * 1e-5), []);
+    for (let i = 0; i < 120; i++) detectOnce(verifier, tone([60]).map((x) => x * 1e-5), []);
     const faint = tone([60]).map((x) => x * 1e-3);
     expect(detect(verifier, faint, [60]).match).toBe(false);
     expect(detect(verifier, tone([60]), [60]).match).toBe(true);
@@ -114,7 +133,7 @@ describe('FftVerifier in a quiet room', () => {
   it('hears no notes in room noise, even without a learned ambient level', () => {
     const v = new FftVerifier();
     for (let i = 0; i < 20; i++) {
-      const r = detect(v, room(2e-4), [60, 64], ALL);
+      const r = detectOnce(v, room(2e-4), [60, 64], ALL);
       expect(r.heard).toEqual([]);
       expect(r.match).toBe(false);
     }
@@ -154,7 +173,11 @@ describe('FftVerifier chords', () => {
   });
 
   it('judges several chords on their own from the same frame', () => {
-    const { chords } = new FftVerifier().detect(tone([60]), SR, [[60], [72], [60, 64]]);
+    const verifier = new FftVerifier();
+    const steps = [[60], [72], [60, 64]];
+    verifier.detect(new Float32Array(N), SR, steps);
+    for (let i = 0; i < verifier.options.steadyFrames; i++) verifier.detect(tone([60]), SR, steps);
+    const { chords } = verifier.detect(tone([60]), SR, steps);
     expect(chords.map((c) => c.match)).toEqual([true, false, false]);
     expect(chords[2]!.present).toEqual([60]);
   });

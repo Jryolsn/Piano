@@ -5,7 +5,7 @@ import { levelDb } from '../src/audio/spectrum';
 import { FftVerifier } from '../src/audio/verifier';
 import { decodeWav } from '../src/audio/wav';
 
-const DIR = resolve(import.meta.dirname, 'fixtures/mic');
+const DIR = resolve(import.meta.dirname, 'fixtures');
 const FRAME = 8192;
 const FRAMES_PER_SECOND = 60;
 
@@ -26,8 +26,14 @@ export interface Recording {
   sampleRate: number;
 }
 
-export function load(id: string): Recording {
-  const buf = readFileSync(resolve(DIR, `${id}.wav`));
+/** One of the piano recordings. */
+export const load = (id: string): Recording => read(`mic/${id}.wav`);
+
+/** Swedish speech, a man for 12 s and then a woman, at -26 dBFS. */
+export const loadSpeech = (): Recording => read('speech-sv.wav');
+
+function read(file: string): Recording {
+  const buf = readFileSync(resolve(DIR, file));
   return decodeWav(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
 }
 
@@ -43,6 +49,26 @@ export function withNoise({ samples, sampleRate }: Recording, kind: 'hiss' | 'ru
   });
   const gain = 10 ** ((db - levelDb(noise)) / 20);
   return { samples: samples.map((v, i) => v + noise[i]! * gain), sampleRate };
+}
+
+/** Adds the woman's speech, `gain` times its recorded level. */
+export function withSpeech({ samples, sampleRate }: Recording, gain: number): Recording {
+  const speech = loadSpeech().samples.subarray(12 * sampleRate);
+  return { samples: samples.map((v, i) => v + speech[i % speech.length]! * gain), sampleRate };
+}
+
+/** Waits for all `notes` at once, each on its own, and returns those taken as played. */
+export function mistakenFor({ samples, sampleRate }: Recording, notes: number[]): number[] {
+  const listener = new PracticeListener(new FftVerifier());
+  const taken: number[] = [];
+  const target = {
+    openSteps: () => notes.filter((m) => !taken.includes(m)).map((m) => ({ index: m, midi: [m] })),
+    reportMatch: (index: number) => void taken.push(index),
+  };
+  for (let end = FRAME; end <= samples.length; end += sampleRate / FRAMES_PER_SECOND) {
+    listener.process(samples.subarray(Math.round(end) - FRAME, Math.round(end)), sampleRate, target);
+  }
+  return taken;
 }
 
 /**
