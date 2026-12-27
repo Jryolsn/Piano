@@ -17,7 +17,7 @@ En gratis app med öppen källkod för att lära sig spela piano, i stil med Art
    - *Spela med:* noterna rullar i tempo, appen lyssnar och visar vad som träffades, utan att stanna.
    - *Vänta:* låten står still tills rätt ton eller ackord spelas.
    - Tempot går att justera (25–150 %) i alla lägen.
-4. **Spolning:** dra bakåt och framåt i låten, med reglaget eller direkt på notbrädet, och fortsätt därifrån. Det ska också gå att loopa ett avsnitt.
+4. **Spolning:** dra bakåt och framåt i låten, med reglaget eller direkt på notbrädet, och fortsätt därifrån. Det ska också gå att loopa ett avsnitt, som ställs in direkt på notbrädet.
 5. **Träffsäker mikrofondetektering**, även för ackord.
 6. **Välja hand:** öva vänster, höger eller båda händerna.
 
@@ -193,6 +193,7 @@ Principer:
 - 2026-12-26: tydligare tangenter. Tangenten som ska tryckas nu är helt färgad med notnamn, nästa har bara en färgad framkant. Fallande noter har namn där det får plats. Rätt ton ger ljus och gnistor (`render/sparks.ts`), som stängs av när telefonen är inställd på mindre rörelse.
 - 2026-12-26: låtkatalog. *Hitta fler låtar* i biblioteket öppnar 81 fria pianostycken från Mutopia med sökning och tre svårighetsgrader (`ui/library/CatalogScreen.svelte`, `song/catalog.ts`). MIDI-filerna följer med appen i `public/songs/`, källor och licenser står i `docs/song-catalog.md`. Svårighetsgraderna är en bedömning och kan behöva justeras.
 - 2026-12-26: ackordnamn för vänsterhanden. Namnet räknas ut från noterna (`song/chords.ts`), eftersom MIDI-filer sällan innehåller det, och visas nere till vänster medan ackordet spelas. Bara vanliga treklanger och septimackord som klingar samtidigt får namn; en baston precis före räknas med (vals, ragtime). Stäng av med *Visa ackordnamn* i inställningarna, som bara finns när låten har ackord.
+- 2026-12-27: loopen ställs in på notbrädet. Loopknappen ligger bland knapparna vid paus (inte längre i inställningarna). Då visas linjerna Start och Stopp med handtag som dras i notflödet; är en linje utanför bild väntar handtaget vid kanten, och hålls den förbi kanten rullar låten med. Placering och träffyta finns i `render/loop-lines.ts`, gränser och snäpp i `ui/practice/loop.ts`. Pinnarna på förloppsraden finns kvar.
 
 **Nästa steg:** Jerry testar övningsläget med riktigt piano. Sedan bättre bas (längre fönster eller CQT) och Capacitor-spiken (del 2).
 - Pianoljud (2026-11-23, bara vald hand hörs): i *Spela med* spelas låtens noter som samplad flygel (Salamander Grand Piano, CC-BY 3.0) i takt med notvyn, och tryck på tangenterna låter också. `audio/piano.ts` laddar 30 samples (var tredje halvton, mono mp3, 1,5 MB, i `public/samples/piano/`) och höjer eller sänker närmaste sample med uppspelningshastighet. `audio/song-player.ts` schemalägger noter ca 100 ms framåt på ljudklockan och drar av enhetens utlatens. Ljudet är avstängt i lägena med mikrofon, så detektorn inte hör appen. Ett högtalarmärke på spelskärmen slår av och på ljudet i *Spela med*.
@@ -221,6 +222,7 @@ Principer:
 | 2026-11-23 | Pianoljud: Web Audio direkt med egna sampleladdare, utan Tone.js eller smplr, för att hålla beroendena nere. Samples bundlas i appen så att det fungerar offline i APK:n och på Pages. Ljudet tystas i lyssnande lägen i stället för att filtreras bort ur mikrofonen. |
 | 2026-11-23 | Inställningar pausar låten men återupptar den inte vid stängning (minst överraskande). Loopen snäpper inte till takt eller slag eftersom låtmodellen saknar taktinfo. |
 | 2026-11-23 | Loopen styrs bara med pinnarna på förloppsraden och en av/på-knapp. "Start här" och "Slut här" togs bort eftersom de förvirrade. Förloppsraden är bara en visning under spel, så den inte flyttas av misstag. |
+| 2026-12-27 | Looplinjerna kan bara dras vid paus, så att ett tryck under spel alltid pausar. De snäpper till närmaste notstart eller taktstreck inom 8 px, annars kan en linje strax efter en nots början lämna noten utanför. Kortaste loop är 0,5 s (var 2 s). Vyn står still när loopen ändras på brädet; spelningen börjar vid Start om positionen är utanför. |
 | 2026-12-25 | Taket för brusgränsen är −26 dB. Det är det lägsta värdet utan falska toner i tystnadsinspelningen, och skalan känns igen även med tydligt brus. |
 | 2026-12-26 | Innan rummet har mätts (de första 2 sekunderna) gäller den högsta brusgränsen, inte den lägsta, så att brus inte ger toner direkt när mikrofonen slås på. |
 | 2026-12-25 | Detektorn bedömer varje öppet steg för sig i samma ram, i stället för alla toner tillsammans, så att oktavkontrollen fortsätter att gälla. |

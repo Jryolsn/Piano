@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Note } from '../song/model';
-import { dragToSeconds, firstVisibleIndex, nextOnset, soundingAt, timeToY } from './timeline';
+import { dragToSeconds, firstVisibleIndex, nextOnset, soundingAt, timeToY, yToTime } from './timeline';
 
 const notes: Note[] = [
   { midi: 48, time: 0, duration: 4, hand: 'left' },
@@ -52,6 +52,13 @@ describe('timeToY', () => {
     expect(timeToY(10, 10, 4, 300)).toBe(300);
     expect(timeToY(14, 10, 4, 300)).toBe(0);
     expect(timeToY(12, 10, 4, 300)).toBe(150);
+  });
+});
+
+describe('yToTime', () => {
+  it('is the inverse of timeToY', () => {
+    expect(yToTime(150, 10, 4, 300)).toBe(12);
+    expect(yToTime(timeToY(11.3, 10, 4, 300), 10, 4, 300)).toBeCloseTo(11.3);
   });
 });
 

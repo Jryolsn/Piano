@@ -102,8 +102,15 @@ export class PracticeSession {
       this.results = this.steps.map(() => 'pending');
       this.seek(this.t);
     }
-    const { loop } = next;
-    if (loop && (this.t < loop.from || this.t >= loop.to)) this.seek(loop.from);
+    // Paused, the position may stand outside the loop, so the loop can be edited without the view jumping.
+    if (this.isPlaying && this.startTime !== this.t) this.seek(this.startTime);
+  }
+
+  /** Where `play` starts: the current position, or the loop start (or song start) when it is outside. */
+  get startTime(): number {
+    const { loop } = this.opts;
+    if (loop && (this.t < loop.from || this.t >= loop.to)) return loop.from;
+    return this.t >= this.song.duration ? 0 : this.t;
   }
 
   /**
@@ -111,7 +118,7 @@ export class PracticeSession {
    * seconds; wait mode ignores it, since it stops at the first step anyway.
    */
   play(countIn = 0): void {
-    if (this.t >= this.song.duration) this.seek(this.opts.loop?.from ?? 0);
+    if (this.startTime !== this.t) this.seek(this.startTime);
     this.leadIn = this.opts.mode === 'flow' ? countIn : 0;
     this.isPlaying = true;
   }

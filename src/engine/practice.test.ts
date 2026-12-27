@@ -173,8 +173,8 @@ describe('PracticeSession seek and loop', () => {
 
   it('wraps from loop end back to loop start', () => {
     const s = new PracticeSession(song, { mode: 'flow', loop: { from: 1.5, to: 2.5 } });
-    expect(s.time).toBe(1.5);
     s.play();
+    expect(s.time).toBe(1.5);
     run(s, 1.2);
     expect(s.time).toBeGreaterThanOrEqual(1.5);
     expect(s.time).toBeLessThan(1.8);
@@ -204,9 +204,20 @@ describe('PracticeSession seek and loop', () => {
     expect(s.options.loop).toBeNull();
   });
 
-  it('jumps into the loop when the position is outside it', () => {
+  it('starts at the loop start when the position is outside the loop', () => {
     const s = new PracticeSession(song);
     s.seek(5);
+    s.setOptions({ loop: { from: 1, to: 2 } });
+    expect(s.time).toBe(5);
+    expect(s.startTime).toBe(1);
+    s.play();
+    expect(s.time).toBe(1);
+  });
+
+  it('jumps into a loop set while playing', () => {
+    const s = new PracticeSession(song, { mode: 'flow' });
+    s.seek(5);
+    s.play();
     s.setOptions({ loop: { from: 1, to: 2 } });
     expect(s.time).toBe(1);
   });

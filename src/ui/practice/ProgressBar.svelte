@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { LoopRange } from '../../engine/practice';
-  import { dragLoopFrom, dragLoopTo } from './loop';
+  import type { LoopEdge } from '../../render/loop-lines';
+  import { dragLoopEdge } from './loop';
   import { formatTime } from '../format';
 
   interface Props {
@@ -15,11 +16,9 @@
 
   let { time, duration, loop, interactive, onSeek, onLoopChange }: Props = $props();
 
-  type Pin = 'from' | 'to';
-
   let track: HTMLDivElement;
   /** What the active pointer drags: the position or a loop pin. */
-  let dragging: 'seek' | Pin | null = null;
+  let dragging: 'seek' | LoopEdge | null = null;
 
   const pct = (t: number) => (duration > 0 ? (t / duration) * 100 : 0);
 
@@ -29,7 +28,7 @@
     return f * duration;
   }
 
-  function down(e: PointerEvent, what: 'seek' | Pin) {
+  function down(e: PointerEvent, what: 'seek' | LoopEdge) {
     e.stopPropagation();
     dragging = what;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -43,8 +42,8 @@
     else movePin(dragging, t);
   }
 
-  function movePin(pin: Pin, to: number) {
-    if (loop) onLoopChange(pin === 'from' ? dragLoopFrom(loop, to) : dragLoopTo(loop, to, duration));
+  function movePin(pin: LoopEdge, to: number) {
+    if (loop) onLoopChange(dragLoopEdge(loop, pin, to, duration));
   }
 
   function up() {
