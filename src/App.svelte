@@ -31,7 +31,7 @@
 {#if selected}
   <PracticeScreen song={selected.song} composer={selected.composer} {piano} {back} onExit={leaveSong} />
 {:else if leaveCatalog}
-  <CatalogScreen {storage} onselect={openSong} onExit={leaveCatalog} />
+  <CatalogScreen {storage} {piano} onselect={openSong} onExit={leaveCatalog} />
 {:else}
   <LibraryScreen {storage} onselect={openSong} onfindmore={openCatalog} />
 {/if}

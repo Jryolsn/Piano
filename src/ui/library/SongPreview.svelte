@@ -21,7 +21,7 @@
   }
   path {
     fill: none;
-    stroke-width: 5;
+    stroke-width: 3;
     stroke-linecap: round;
     vector-effect: non-scaling-stroke;
   }

@@ -78,15 +78,21 @@
     }
   }
 
+  function focus(element: HTMLElement) {
+    element.focus();
+  }
+
   function focusSelect(input: HTMLInputElement) {
     input.focus();
     input.select();
   }
 
-  function meta({ song }: LibraryEntry): string {
+  function meta({ composer, song }: LibraryEntry): string {
     const hands = handsIn(song);
-    const handText = hands.length === 2 ? 'Båda händerna' : hands[0] === 'left' ? 'Vänster hand' : 'Höger hand';
-    return `${handText}, ${formatTime(song.duration)}`;
+    // Most songs use both hands, so only one hand is worth a mention.
+    const handText = hands.length === 2 ? '' : hands[0] === 'left' ? 'vänster hand' : 'höger hand';
+    const text = [composer, handText, formatTime(song.duration)].filter(Boolean).join(', ');
+    return text[0]!.toUpperCase() + text.slice(1);
   }
 </script>
 
@@ -106,22 +112,23 @@
           <button class="button" type="button" onclick={() => (renaming = undefined)}>Avbryt</button>
         </div>
       </form>
-    {:else if confirmDelete === entry.id}
-      <div class="confirm">
-        <p>Ta bort {entry.title}?</p>
-        <div class="answers">
-          <button class="button primary" onclick={() => remove(entry.id)}>Ta bort</button>
-          <button class="button" onclick={() => (confirmDelete = undefined)}>Behåll</button>
-        </div>
-      </div>
     {:else}
       <button class="song" onclick={() => onselect(entry)}>
         <span class="preview"><SongPreview song={entry.song} /></span>
-        <span class="title">{entry.title}</span>
-        {#if entry.composer}<span class="meta">{entry.composer}</span>{/if}
-        <span class="meta">{meta(entry)}</span>
+        <span class="text">
+          <span class="title">{entry.title}</span>
+          <span class="meta">{meta(entry)}</span>
+        </span>
       </button>
-      {#if entry.source === 'imported'}
+      {#if confirmDelete === entry.id}
+        <div class="confirm" role="group" aria-label="Ta bort {entry.title}?">
+          <span>Ta bort låten?</span>
+          <div class="answers">
+            <button class="button primary" onclick={() => remove(entry.id)}>Ta bort</button>
+            <button class="button" use:focus onclick={() => (confirmDelete = undefined)}>Behåll</button>
+          </div>
+        </div>
+      {:else if entry.source === 'imported'}
         <div class="actions">
           <button
             class="round-button quiet"
@@ -149,9 +156,11 @@
     {#each imported as entry (entry.id)}{@render card(entry)}{/each}
     <li class="add">
       <button onclick={() => fileInput.click()}>
-        <Icon name="add" size={28} />
-        <span class="add-title">Lägg till egen låt</span>
-        <span class="meta">Välj en MIDI-fil</span>
+        <Icon name="add" />
+        <span class="text">
+          <span class="add-title">Lägg till egen låt</span>
+          <span class="meta">Välj en MIDI-fil</span>
+        </span>
       </button>
     </li>
   </ul>
@@ -200,8 +209,11 @@
   }
   h1 {
     margin: 0;
-    font: 500 clamp(2.25rem, 6vw, 3.5rem) / 1.05 var(--font-title);
+    font: 500 clamp(1.75rem, 6vw, 3.5rem) / 1.05 var(--font-title);
     letter-spacing: -0.02em;
+  }
+  header .button {
+    padding: 0 1.1rem;
   }
   h2 {
     margin: 2.25rem 0 0.9rem;
@@ -214,72 +226,85 @@
     margin: 0;
     padding: 0;
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 1rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.6rem;
   }
   li {
-    position: relative;
-    display: grid;
-    min-height: 12.5rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    min-height: 4.75rem;
     border-radius: var(--radius);
     background: var(--raised);
     transition: background 0.2s;
   }
-  .song {
+  .song,
+  .add button {
+    flex: 1;
+    align-self: stretch;
     display: flex;
-    flex-direction: column;
+    align-items: center;
+    gap: 1rem;
     min-width: 0;
-    padding: 1.4rem 1.25rem 1.1rem;
+    padding: 0.7rem 1rem;
     border-radius: var(--radius);
     text-align: left;
   }
   .preview {
-    height: 4rem;
-    margin-bottom: auto;
-    padding: 0 3px;
+    flex: none;
+    width: 4rem;
+    height: 2rem;
+  }
+  .text {
+    display: grid;
+    gap: 0.15rem;
+    min-width: 0;
   }
   .title {
-    margin: 1.25rem 0 0.3rem;
-    font: 500 1.3125rem / 1.2 var(--font-title);
+    font: 500 1.125rem / 1.2 var(--font-title);
     letter-spacing: -0.01em;
     overflow-wrap: anywhere;
   }
   .meta {
-    font-size: 0.9375rem;
-    line-height: 1.4;
+    font-size: 0.875rem;
+    line-height: 1.35;
     color: var(--muted);
   }
-  /* Beside the text, below the preview, so the song's own shape stays clear. */
   .actions {
-    position: absolute;
-    right: 0.4rem;
-    bottom: 0.4rem;
     display: flex;
-    gap: 0.5rem;
+    padding-right: 0.4rem;
   }
-  li:has(.actions) .song {
-    padding-bottom: 3.75rem;
-  }
-  form,
+  /* A row of its own inside the card, so the song it is about stays in view. */
   .confirm {
-    display: grid;
-    align-content: center;
-    gap: 1rem;
-    padding: 1.25rem;
+    flex-basis: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem 1rem;
+    padding: 0.2rem 1rem 0.9rem;
+    font-weight: 600;
   }
-  .confirm p {
-    margin: 0;
-    font: 500 1.375rem / 1.2 var(--font-title);
-    overflow-wrap: anywhere;
-  }
-  .answers {
+  form {
+    flex: 1;
     display: flex;
     flex-wrap: wrap;
     gap: 0.6rem;
+    padding: 0.75rem;
+  }
+  .answers {
+    display: flex;
+    gap: 0.6rem;
+  }
+  li .button {
+    min-height: 48px;
+    padding: 0 1.25rem;
   }
   form input {
+    flex: 1 1 10rem;
     min-width: 0;
-    height: 52px;
+    height: 48px;
+    box-sizing: border-box;
     padding: 0 1rem;
     border: 1px solid var(--muted);
     border-radius: 12px;
@@ -290,16 +315,7 @@
     background: none;
     box-shadow: inset 0 0 0 1.5px var(--line);
   }
-  .add button {
-    display: grid;
-    place-content: center;
-    justify-items: center;
-    gap: 0.3rem;
-    border-radius: var(--radius);
-  }
   .add-title {
-    margin-top: 0.4rem;
-    font-size: 1.0625rem;
     font-weight: 600;
   }
   .error {
@@ -315,18 +331,7 @@
   }
   @media (max-width: 44rem) {
     ul {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-  @media (max-width: 34rem) {
-    ul {
-      grid-template-columns: 1fr;
-    }
-    li {
-      min-height: 9rem;
-    }
-    .preview {
-      height: 2.75rem;
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 </style>
