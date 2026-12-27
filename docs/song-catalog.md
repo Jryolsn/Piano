@@ -1,5 +1,7 @@
 # Song catalogue sources
 
+The melodies in `src/song/familiar.ts` are public-domain works in the project's own simple arrangements (MIT).
+
 The MIDI files in `public/songs/` are unmodified files from the [Mutopia Project](https://www.mutopiaproject.org/),
 downloaded 2026-12-26. The compositions are in the public domain. The licence below is the one the
 typesetter chose for the file.

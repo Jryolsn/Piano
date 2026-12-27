@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { ARRANGEMENTS, arrangementToSong } from './builtin';
+import { FAMILIAR } from './familiar';
 import { barBeats } from './notation';
 
-describe.each(ARRANGEMENTS)('$title', (a) => {
+describe.each([...ARRANGEMENTS, ...FAMILIAR])('$title', (a) => {
   const hands = a.left ? [a.right, a.left] : [a.right];
 
   it('has full bars apart from pickup and last bar', () => {

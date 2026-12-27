@@ -1,9 +1,15 @@
+import { arrangementToSong, type Arrangement } from './builtin';
 import { CATALOG } from './catalog-songs';
-import { saveMidi, type LibraryEntry, type SongStorage } from './library';
+import { saveSong, type LibraryEntry, type SongStorage } from './library';
+import { songFromMidi } from './midi';
+import type { Song } from './model';
+
+export type Genre = 'familiar' | 'swedish' | 'ragtime' | 'classical';
 
 export interface CatalogSong {
-  /** Also the file name in `public/songs/`. */
+  /** Also the file name in `public/songs/`, unless the song has an `arrangement`. */
   id: string;
+  genre: Genre;
   title: string;
   composer: string;
   /** 1 (easiest) to 3 (hardest). */
@@ -14,6 +20,8 @@ export interface CatalogSong {
    * after a pickup and after shortened bars. Empty for a piece without steady bars.
    */
   barStarts?: readonly number[];
+  /** The notes, for songs written in the project's own notation instead of a file. */
+  arrangement?: Arrangement;
   /** Set when the file must be credited. */
   license?: { credit: string; name: string; url: string };
 }
@@ -30,16 +38,27 @@ export function searchCatalog(query: string, level?: number, songs = CATALOG): C
   });
 }
 
+const SONG_FILES = `${import.meta.env.BASE_URL}songs/`;
+
+/** The notes of a catalogue song. */
+export async function loadCatalogSong(song: CatalogSong, baseUrl = SONG_FILES): Promise<Song> {
+  if (song.arrangement) return arrangementToSong(song.arrangement);
+  const response = await fetch(`${baseUrl}${song.id}.mid`);
+  if (!response.ok) throw new Error(`Could not load ${song.id}: ${response.status}`);
+  const { title, barStarts } = song;
+  return { ...songFromMidi(await response.arrayBuffer(), title, barStarts), title };
+}
+
 /** Copies a catalogue song to the user's library. */
 export async function addCatalogSong(
   storage: SongStorage,
   song: CatalogSong,
-  baseUrl = `${import.meta.env.BASE_URL}songs/`,
+  baseUrl = SONG_FILES,
 ): Promise<LibraryEntry> {
-  const response = await fetch(`${baseUrl}${song.id}.mid`);
-  if (!response.ok) throw new Error(`Could not load ${song.id}: ${response.status}`);
-  const { title, composer, barStarts } = song;
-  return saveMidi(storage, await response.arrayBuffer(), { id: catalogEntryId(song), title, composer, barStarts });
+  return saveSong(storage, await loadCatalogSong(song, baseUrl), {
+    id: catalogEntryId(song),
+    composer: song.composer,
+  });
 }
 
 function normalize(text: string): string {
