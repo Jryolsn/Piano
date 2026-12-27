@@ -16,7 +16,7 @@ with `@spotify/basic-pitch` 1.0.1 on tfjs CPU and is not a dependency.
   note is shifted by ±1, ±2 or ±12 semitones. Any confirmation counts as a false positive.
 - Silence: each note C2–C7 is checked against the room-noise take.
 
-## Results (FFT verify 2026-12-26, others 2026-11-21)
+## Results (FFT verify 2026-12-27, others 2026-11-21)
 
 FFT verify uses the app's settings, including the adaptive room gate (primed per recording). A single
 frame counts here; the app needs three in a row, which removes most of the wrong-note matches.
@@ -24,15 +24,15 @@ Take 04 is the second recording, played with firmer presses.
 
 | Take | FFT verify hits | median ms | wrong-note FP | pitchy hits | median ms | wrong-note FP | Basic Pitch found |
 |---|---|---|---|---|---|---|---|
-| Middle C ×4 | 4/4 | 50 | 4/24 | 4/4 | 80 | 0/24 | 4/4 |
-| Low A0 C1 C2 C3 | 3/4 | 80 | 3/20 | 3/4 | 120 | 2/20 | 1/4 |
+| Middle C ×4 | 4/4 | 80 | 1/24 | 4/4 | 80 | 0/24 | 4/4 |
+| Low A0 C1 C2 C3 | 3/4 | 140 | 3/20 | 3/4 | 120 | 2/20 | 1/4 |
 | High C5 C6 C7 C8 | 3/4 | 50 | 0/21 | 3/4 | 20 | 0/21 | (first take: 0/4) |
-| Scale C4–C5 | 15/15 | 50 | 4/90 | 15/15 | 50 | 1/90 | 15/15 |
+| Scale C4–C5 | 15/15 | 50 | 2/90 | 15/15 | 50 | 1/90 | 15/15 |
 | Chord C4 E4 G4 ×4 | 4/4 | 110 | 1/72 | n/a | | | 12/12 notes |
-| Two hands C3 + C4 E4 G4 ×4 | 4/4 | 120 | 2/88 | n/a | | | 15/16 notes |
-| Repeated C4 ×8 | 8/8 | 70 | 4/48 | 8/8 | 90 | 0/48 | 8/8 |
-| Pedal C4 E4 G4 | 3/3 | 70 | 1/18 | 3/3 | 90 | 0/18 | 3/3 |
-| Silence (false notes) | 8/61 | | | 6/61 | | | 26 notes |
+| Two hands C3 + C4 E4 G4 ×4 | 4/4 | 160 | 1/88 | n/a | | | 15/16 notes |
+| Repeated C4 ×8 | 8/8 | 70 | 1/48 | 8/8 | 90 | 0/48 | 8/8 |
+| Pedal C4 E4 G4 | 3/3 | 90 | 1/18 | 3/3 | 90 | 0/18 | 3/3 |
+| Silence (false notes) | 5/61 | | | 6/61 | | | 26 notes |
 
 The "silence" take contains handling noise (peaks up to −17 dBFS), so it is a hard case.
 
@@ -61,4 +61,6 @@ input latency 40 ms, audio base latency 4 ms.
   are found without wrong-note matches, so the mic is fine; the gate may need tuning for soft playing.
 - **Key thuds and rumble** have energy at every low harmonic but no distinct peaks, so each partial
   must stand out from the spectrum beside it.
-- Chord confirmation is slowest (about 110 ms); shorter frames for upper notes could cut that.
+- **Speech** has harmonics too, but its pitch glides, so a note's partials must hold their frequency
+  over a few frames.
+- Chord confirmation is slowest (110–160 ms); shorter frames for upper notes could cut that.

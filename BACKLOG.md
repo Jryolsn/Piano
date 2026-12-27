@@ -12,7 +12,8 @@ Så används filen:
 ## Att göra
 
 - 2026-11-21 — Bättre detektering i basen (under C3): längre analysfönster eller CQT.
-- 2026-12-26 — Tal nära telefonen kan tas för toner. Behöver en inspelning av tal vid pianot att prova mot.
+- 2026-12-27 — Kort, frivilligt mikrofontest som mäter pianots stämning och nivå. Behövs mest för akustiska pianon: detekteringen klarar ungefär 30 cent fel stämning.
+- 2026-12-27 — Prova pratfiltret mot en inspelning av tal i samma rum som pianot, och mot ett akustiskt piano, vars strängar kan sväva mer.
 - 2026-11-21 — Mikrofonspike del 2: `getUserMedia` och latens i Capacitor-appen på Android.
 - 2026-11-21 — Spela in tagningen med höga toner igen, med fastare anslag.
 

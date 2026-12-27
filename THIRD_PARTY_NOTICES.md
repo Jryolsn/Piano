@@ -15,6 +15,12 @@ license notice in those files.
 | AndroidX libraries (Android app only) | Apache-2.0 |
 | @tonejs/midi (incl. midi-file, array-flatten) | MIT |
 
+## Test data (not shipped)
+
+| File | Source | License |
+|---|---|---|
+| test/fixtures/speech-sv.wav | Swedish clips from [FLEURS](https://huggingface.co/datasets/google/fleurs) (Google), joined, resampled to 48 kHz, level adjusted, room echo added | CC BY 4.0 |
+
 ## Development dependencies (not shipped)
 
 | Package | License |
