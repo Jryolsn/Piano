@@ -10,8 +10,9 @@ export interface LoopView {
   loop: LoopRange;
   /** Top of the free part of the roll; the controls cover what is above. */
   top: number;
+  /** Left edge of the roll that is clear of a notch. */
+  left: number;
   hitY: number;
-  width: number;
 }
 
 export interface LoopLine {
@@ -23,45 +24,48 @@ export interface LoopLine {
   handle: { x: number; y: number; width: number; height: number };
 }
 
-const HANDLE_WIDTH = 92;
-const HANDLE_HEIGHT = 36;
-const HANDLE_GAP = 8;
-/** Keeps the handles clear of notches and of the swipe-back area at the screen edge. */
-const HANDLE_MARGIN = 44;
+const HANDLE_WIDTH = 62;
+const HANDLE_HEIGHT = 26;
+const HANDLE_GAP = 2;
 /** Extra room around a handle and on both sides of a line where a touch still takes hold of it. */
-const GRAB_HANDLE = 6;
+const GRAB_HANDLE = 11;
 const GRAB_LINE = 16;
 
-/** Places both loop lines and their handles, side by side so they never cover each other. */
-export function loopLines({ time, lookahead, loop, top, hitY, width }: LoopView): LoopLine[] {
-  const right = width - HANDLE_MARGIN - HANDLE_WIDTH;
-  return (['from', 'to'] as const).map((edge) => {
-    const y = timeToY(loop[edge], time, lookahead, hitY);
-    const handleY = Math.max(top, Math.min(hitY - HANDLE_HEIGHT, y - HANDLE_HEIGHT / 2));
-    return {
-      edge,
-      y,
-      visible: y >= top && y <= hitY,
-      handle: {
-        x: edge === 'to' ? right : right - HANDLE_WIDTH - HANDLE_GAP,
-        y: handleY,
-        width: HANDLE_WIDTH,
-        height: HANDLE_HEIGHT,
-      },
-    };
+/** Places both loop lines and their handles, small tabs along the left edge with Stopp always above Start. */
+export function loopLines({ time, lookahead, loop, top, left, hitY }: LoopView): LoopLine[] {
+  const fromY = timeToY(loop.from, time, lookahead, hitY);
+  const toY = timeToY(loop.to, time, lookahead, hitY);
+  const step = HANDLE_HEIGHT + HANDLE_GAP;
+  // Handles that would cover each other move apart by the same amount.
+  const apart = Math.max(0, (step - (fromY - toY)) / 2);
+  const clamp = (y: number, min: number, max: number) => Math.max(min, Math.min(max, y));
+  const lowest = hitY - HANDLE_HEIGHT;
+  const line = (edge: LoopEdge, y: number, handleY: number): LoopLine => ({
+    edge,
+    y,
+    visible: y >= top && y <= hitY,
+    handle: { x: left, y: handleY, width: HANDLE_WIDTH, height: HANDLE_HEIGHT },
   });
+  return [
+    line('from', fromY, clamp(fromY - HANDLE_HEIGHT / 2 + apart, top + step, lowest)),
+    line('to', toY, clamp(toY - HANDLE_HEIGHT / 2 - apart, top, lowest - step)),
+  ];
 }
 
 /** The loop line to take hold of at a point: a handle first, otherwise the nearest visible line. */
 export function loopLineAt(lines: readonly LoopLine[], x: number, y: number): LoopLine | null {
-  const onHandle = lines.find(
-    ({ handle: h }) =>
-      x >= h.x - GRAB_HANDLE &&
-      x <= h.x + h.width + GRAB_HANDLE &&
-      y >= h.y - GRAB_HANDLE &&
-      y <= h.y + h.height + GRAB_HANDLE,
+  const handleDistance = ({ handle: h }: LoopLine) => Math.abs(h.y + h.height / 2 - y);
+  const onHandle = lines.filter(
+    (l) => x <= l.handle.x + l.handle.width + GRAB_HANDLE && handleDistance(l) <= l.handle.height / 2 + GRAB_HANDLE,
   );
-  if (onHandle) return onHandle;
-  const near = lines.filter((l) => l.visible && Math.abs(l.y - y) <= GRAB_LINE);
-  return near.sort((a, b) => Math.abs(a.y - y) - Math.abs(b.y - y))[0] ?? null;
+  if (onHandle.length > 0) return nearest(onHandle, handleDistance);
+  const lineDistance = (l: LoopLine) => Math.abs(l.y - y);
+  return nearest(
+    lines.filter((l) => l.visible && lineDistance(l) <= GRAB_LINE),
+    lineDistance,
+  );
+}
+
+function nearest(lines: readonly LoopLine[], distance: (line: LoopLine) => number): LoopLine | null {
+  return [...lines].sort((a, b) => distance(a) - distance(b))[0] ?? null;
 }

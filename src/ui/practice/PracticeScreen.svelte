@@ -65,6 +65,7 @@
   let loop = $state<LoopRange | null>(null);
   /** Height of the controls at the top, which cover part of the notes while paused. */
   let topHeight = $state(0);
+  let insetLeft = 0;
   let panelOpen = $state(false);
   let closeSettings = () => {};
   let time = $state(0);
@@ -148,6 +149,7 @@
       hands: s.options.hands,
       loop: untrack(() => loop),
       loopEditTop: untrack(() => (shown ? undefined : topHeight)),
+      insetLeft,
       expected: s.waiting ? s.expected() : undefined,
       pressed: untrack(() => (performance.now() < heardUntil ? [...pressed, ...heardKeys] : pressed)),
       judged: s.playing && untrack(() => usesMic(settings.mode)),
@@ -378,6 +380,15 @@
     closeSettings = back.open(() => (panelOpen = false));
   }
 
+  /** Reads the safe area, which only CSS knows; it changes when the phone is turned. */
+  function measureInset(screen: HTMLElement) {
+    const observer = new ResizeObserver(() => {
+      insetLeft = parseFloat(getComputedStyle(screen).getPropertyValue('scroll-padding-left')) || 0;
+    });
+    observer.observe(screen);
+    return { destroy: () => observer.disconnect() };
+  }
+
   onMount(() => {
     // Keep the screen on for the whole song screen, also while paused between tries.
     const keepAwake = createKeepAwake();
@@ -426,7 +437,7 @@
   {/if}
 {/snippet}
 
-<div class="screen">
+<div class="screen" use:measureInset>
   <RollCanvas
     {song}
     label="Noter till {song.title}"
@@ -439,7 +450,7 @@
     onLoopDrag={dragLoopLine}
   />
 
-  {#if chord}<div class="chord" style:color={theme.hand.left.active}>{chord}</div>{/if}
+  {#if chord}<div class="chord" class:beside-handles={!shown && loop} style:color={theme.hand.left.active}>{chord}</div>{/if}
 
   {#if !shown && (atStart || ended)}
     <div class="cover">
@@ -540,6 +551,8 @@
     --keyboard: min(24%, 170px);
     background: var(--room);
     overflow: hidden;
+    /* Has no effect here; read by `measureInset`. */
+    scroll-padding-left: env(safe-area-inset-left);
     user-select: none;
     -webkit-user-select: none;
   }
@@ -595,6 +608,10 @@
     font-size: 1.375rem;
     font-weight: 700;
     pointer-events: none;
+  }
+  /* The Start handle of the loop is in the corner. */
+  .chord.beside-handles {
+    left: calc(env(safe-area-inset-left) + 74px);
   }
   /* Hides the notes but not the keys, so the first keys to play can be found. */
   .cover {
